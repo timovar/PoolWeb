@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Pool Remote</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- could dynamically generate this based on some description from the server?
+     or dynamically populate initial values...
+     for now set display: none on the whole thing until we have values -->
+<article class="poolControls" id="poolControls" style="display: none">
+    <section class="bodyControls">
+      <header class="bodies">
+            <ul>
+                <li> <button id="poolButton" onclick="toggleBody(POOL)">Pool</button>
+                <li> <button id="spaButton" onclick="toggleBody(SPA)">Spa</button>
+            </ul>
+      </header>
+        <ul>
+            <li activeProperty>Water temperature: <span id="waterTemp"></span>° / <span id="targetTemp"></span>°F</li>
+            <li inactiveProperty>Air temperature: <span id="airTemp"></span>°F</li>
+            <li activeProperty>Pump speed: <span id="pumpSpeed"></span> RPM</li>
+        </ul>
+    </section>
+    <section class="accessoryControls">
+        <ul>
+          <li> <button id="lightSwitch" onclick="toggleFeature(LIGHT)">Light</button> </li>
+            <li> <button id="jetsSwitch" onclick="toggleFeature(JETS)">Jets</button> </li>
+            <li> <button id="boostSwitch" onclick="toggleFeature(HEAT_BOOST)">Boost</button> </li>
+        </ul>
+    </section>
+    <script src="poolClient.js"></script>
+</article>
+</body>
+</html>

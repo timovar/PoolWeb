@@ -1,0 +1,13 @@
+/* todo */
+
+button {
+    min-width: 44px;
+    min-height: 44px;
+}
+
+button[active=false] {
+    background-color:red
+}
+button[active=true] {
+    background-color: green
+}
