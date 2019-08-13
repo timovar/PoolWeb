@@ -1,4 +1,4 @@
-group = "us.bloch.poolserver"
+group = "us.bloch.poolweb"
 version = "1.0-SNAPSHOT"
 
 val ktorVersion = "1.2.3"
