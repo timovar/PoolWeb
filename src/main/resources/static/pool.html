@@ -1,36 +1,60 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
+  <head>
     <meta charset="UTF-8">
     <title>Pool Remote</title>
     <link rel="stylesheet" href="style.css">
-</head>
-<body>
-<!-- could dynamically generate this based on some description from the server?
-     or dynamically populate initial values...
-     for now set display: none on the whole thing until we have values -->
-<article class="poolControls" id="poolControls" style="display: none">
-    <section class="bodyControls">
-      <header class="bodies">
-            <ul>
-                <li> <button id="poolButton" onclick="toggleBody(POOL)">Pool</button>
-                <li> <button id="spaButton" onclick="toggleBody(SPA)">Spa</button>
-            </ul>
+  </head>
+  <body>
+    <!-- could dynamically generate this based on some description from the server?
+         or dynamically populate initial values...
+         for now set display: none on the whole thing until we have values -->
+    <article class="poolControls" id="poolControls" style="display: none">
+      <header>
+        <h1>Pool Remote</h1>
       </header>
+      <section class="toggleControls"> <!-- Body selection -->
         <ul>
-            <li activeProperty>Water temperature: <span id="waterTemp"></span>° / <span id="targetTemp"></span>°F</li>
-            <li inactiveProperty>Air temperature: <span id="airTemp"></span>°F</li>
-            <li activeProperty>Pump speed: <span id="pumpSpeed"></span> RPM</li>
+          <li> <button id="poolButton" onclick="toggleBody(POOL)">Pool</button>
+          <li> <button id="spaButton" onclick="toggleBody(SPA)">Spa</button>
         </ul>
-    </section>
-    <section class="accessoryControls">
+      </section>
+      <section class="bodyControls">
+        <ul>
+          <li activeProperty>
+            <h2>Water Temperature</h2>
+            <ul>
+              <div id="tempDisplay">
+                <span id="waterTemp"></span>° / <span id="targetTemp"></span>°F
+              </div>
+              <li id="heatBtns">
+                <button class="tempDown" onclick="adjTemp(-1)">▼</button>
+                <button class="tempUp" onclick="adjTemp(1)">▲</button>
+              </li>
+              <li id="heatStatus"></li>
+            </ul>
+          </li>
+          <br>
+          <li inactiveProperty>
+            <h2>Air Temperature</h2>
+            <span id="airTemp"></span>°F</li>
+          <br>
+          <li activeProperty><h2>Pump</h2>
+            <ul>
+              <li>Speed: <span id="pumpSpeed"></span> RPM</li>
+              <li>Power: <span id="pumpPower"></span> W</li>
+            </ul>
+          </li>
+        </ul>
+      </section>
+      <section class="toggleControls"> <!-- Feature selection -->
         <ul>
           <li> <button id="lightSwitch" onclick="toggleFeature(LIGHT)">Light</button> </li>
-            <li> <button id="jetsSwitch" onclick="toggleFeature(JETS)">Jets</button> </li>
-            <li> <button id="boostSwitch" onclick="toggleFeature(HEAT_BOOST)">Boost</button> </li>
+          <li> <button id="jetsSwitch" onclick="toggleFeature(JETS)">Jets</button> </li>
+          <li> <button id="boostSwitch" onclick="toggleFeature(HEAT_BOOST)">Heat Boost</button> </li>
         </ul>
-    </section>
-    <script src="poolClient.js"></script>
-</article>
-</body>
+      </section>
+      <script src="poolClient.js"></script>
+    </article>
+  </body>
 </html>

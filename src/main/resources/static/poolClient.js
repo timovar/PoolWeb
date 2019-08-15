@@ -8,6 +8,7 @@ let SPA = "SPA"
 let LIGHT = "LIGHT"
 let JETS = "JETS"
 let HEAT_BOOST = "HEAT_BOOST"
+let HEATER = "HEATER"
 
 // power state names
 let ON = "ON"
@@ -18,8 +19,10 @@ let poolControls = document.getElementById("poolControls")
 // span elements, to use with data from pool states
 let waterTempDisplay = document.getElementById("waterTemp")
 let targetTempDisplay = document.getElementById("targetTemp")
+let heatStatusDisplay = document.getElementById("heatStatus")
 let airTempDisplay = document.getElementById("airTemp")
 let pumpSpeedDisplay = document.getElementById("pumpSpeed")
+let pumpPowerDisplay = document.getElementById("pumpPower")
 
 // buttons for bodies of water
 let poolButton = document.getElementById("poolButton")
@@ -57,16 +60,38 @@ poolEvtSrc.addEventListener("poolUpdate", function(evt) {
         // update numbers for active states
         waterTempDisplay.textContent = poolState.waterTemp
         pumpSpeedDisplay.textContent = poolState.pumpSpeed
-        
+        pumpPowerDisplay.textContent = poolState.pumpPower
         let activeBody = poolState.activeBody
         if (activeBody == POOL) {
+            // show correct body as active
             poolButton.setAttribute("active", true)
             spaButton.setAttribute("active", false)
+            // show current seek temperature
             targetTempDisplay.textContent = poolState.poolSeekTemp
+            // show current heat status
+            let heatSrc = poolState.poolHeatSource
+            if (heatSrc == "UNHEATED") {
+                heatStatusDisplay.textContent = heatSrc
+            } else {
+                let heatOn = poolState.activeFeatures.includes(HEATER)
+                heatStatusDisplay.setAttribute("active", heatOn)
+                heatStatusDisplay.textContent = heatSrc + " " + (heatOn ? "ON" : "OFF")
+            }
         } else if (activeBody == SPA)  {
+            // show correct body as active
             poolButton.setAttribute("active", false)
             spaButton.setAttribute("active", true)
+            // show current seek temperature
             targetTempDisplay.textContent = poolState.spaSeekTemp
+            // show current heat status
+            let heatSrc = poolState.spaHeatSource
+            if (heatSrc == "UNHEATED") {
+                heatStatusDisplay.textContent = heatSrc
+            } else {
+                let heatOn = poolState.activeFeatures.includes(HEATER)
+                heatStatusDisplay.setAttribute("active", heatOn)
+                heatStatusDisplay.textContent = heatSrc + " " + (heatOn ? "ON" : "OFF")
+            }
         } else {
             console.log("bad active body? " + activeBody)
         }
@@ -119,8 +144,8 @@ function featureRequest(feature, state) {
  * body must be "POOL" or "SPA", 
  * temp must be an integer, representing a temperature in °F
  */
-function seekRequest(body, temp) {
-    let requestBody = JSON.stringify({ body, temp })
+function seekRequest(body, targetTemp) {
+    let requestBody = JSON.stringify({ body, targetTemp })
     let url = "/pool/seekTemp"
     fetch(url, {method: "POST", headers: {'Content-Type': 'Application/JSON'}, body: requestBody})
 }
@@ -133,4 +158,11 @@ function toggleBody(body) {
 function toggleFeature(feature) {
     let requestedState = currentState.activeFeatures.includes(feature) ? OFF : ON
     featureRequest(feature, requestedState)
+}
+
+// adjust the seek temperature relative to its current value
+function adjTemp(adjustment) {
+    let body = currentState.activeBody
+    let temp = (body == POOL ? currentState.poolSeekTemp : currentState.spaSeekTemp) + adjustment
+    seekRequest(body, temp)
 }

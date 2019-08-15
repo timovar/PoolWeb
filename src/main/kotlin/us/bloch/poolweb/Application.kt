@@ -87,7 +87,7 @@ fun Application.module() {
                             val eventQueue = sub.queue()
                             while (true) {
                                 val newStatus = eventQueue.take()
-                                log.info("got pool event")
+                                log.info("got pool event: $newStatus")
                                 write("event: poolUpdate\n" +
                                         "data: ${mapper.writeValueAsString(newStatus)} \n\n")
                                 flush()
