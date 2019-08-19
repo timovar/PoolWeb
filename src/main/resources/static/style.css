@@ -64,6 +64,9 @@ html {
 #heatStatus[active=true] {
     color: red
 }
+#heatStatus[active=false] {
+    color: black
+}
 
 /* Kinda weird tweak: indent the air temperature display, since everything else gets indented */
 #airTemp {

@@ -72,6 +72,7 @@ poolEvtSrc.addEventListener("poolUpdate", function(evt) {
             let heatSrc = poolState.poolHeatSource
             if (heatSrc == "UNHEATED") {
                 heatStatusDisplay.textContent = heatSrc
+                heatStatusDisplay.setAttribute("active", false)
             } else {
                 let heatOn = poolState.activeFeatures.includes(HEATER)
                 heatStatusDisplay.setAttribute("active", heatOn)
@@ -86,6 +87,7 @@ poolEvtSrc.addEventListener("poolUpdate", function(evt) {
             // show current heat status
             let heatSrc = poolState.spaHeatSource
             if (heatSrc == "UNHEATED") {
+                heatStatusDisplay.setAttribute("active", heatOn)
                 heatStatusDisplay.textContent = heatSrc
             } else {
                 let heatOn = poolState.activeFeatures.includes(HEATER)
