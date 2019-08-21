@@ -4,11 +4,22 @@
 let POOL = "POOL"
 let SPA = "SPA"
 
-// feature names, corrspond to us.bloch.pool.Feature values
+// feature names, correspond to us.bloch.pool.Feature values
 let LIGHT = "LIGHT"
 let JETS = "JETS"
 let HEAT_BOOST = "HEAT_BOOST"
 let HEATER = "HEATER"
+
+// heat sources
+// HEATER is also a feature name.
+let SOLAR = "SOLAR"
+let SOLAR_PREF = "SOLAR_PREF"
+let UNHEATED = "UNHEATED"
+
+// pool status type names
+let ACTIVE = "ACTIVE"
+let INACTIVE = "INACTIVE"
+let UNREACHABLE = "UNREACHABLE"
 
 // power state names
 let ON = "ON"
@@ -43,77 +54,80 @@ let poolEvtSrc = new EventSource("/pool/events")
 var currentState = null
 
 poolEvtSrc.addEventListener("poolUpdate", function(evt) {
-    poolControls.style.display="" // show the controls only once we have data. Probably a better way to do this
+    poolControls.style.display="" // todo do this better to actually support new status types
     console.log(evt.data)
     let poolState = JSON.parse(evt.data)
     currentState = poolState
-    
-    // update feature states on controls
-    lightSwitch.setAttribute("active", poolState.activeFeatures.includes(LIGHT))
-    jetsSwitch.setAttribute("active", poolState.activeFeatures.includes(JETS))
-    boostSwitch.setAttribute("active", poolState.activeFeatures.includes(HEAT_BOOST))
+    if (poolState.statusType == UNREACHABLE) {
+        poolControls.style.display="none" // todo something, anything at all
+    } else {
+        // update feature states on controls
+        lightSwitch.setAttribute("active", poolState.activeFeatures.includes(LIGHT))
+        jetsSwitch.setAttribute("active", poolState.activeFeatures.includes(JETS))
+        boostSwitch.setAttribute("active", poolState.activeFeatures.includes(HEAT_BOOST))
 
-    // update numbers
-    airTempDisplay.textContent = poolState.airTemp
+        // update numbers
+        airTempDisplay.textContent = poolState.airTemp
     
-    if (poolState.active) {
-        // update numbers for active states
-        waterTempDisplay.textContent = poolState.waterTemp
-        pumpSpeedDisplay.textContent = poolState.pumpSpeed
-        pumpPowerDisplay.textContent = poolState.pumpPower
-        let activeBody = poolState.activeBody
-        if (activeBody == POOL) {
-            // show correct body as active
-            poolButton.setAttribute("active", true)
-            spaButton.setAttribute("active", false)
-            // show current seek temperature
-            targetTempDisplay.textContent = poolState.poolSeekTemp
-            // show current heat status
-            let heatSrc = poolState.poolHeatSource
-            if (heatSrc == "UNHEATED") {
-                heatStatusDisplay.textContent = heatSrc
-                heatStatusDisplay.setAttribute("active", false)
+        if (poolState.statusType == ACTIVE) {
+            // update numbers for active states
+            waterTempDisplay.textContent = poolState.waterTemp
+            pumpSpeedDisplay.textContent = poolState.pumpSpeed
+            pumpPowerDisplay.textContent = poolState.pumpPower
+            let activeBody = poolState.activeBody
+            if (activeBody == POOL) {
+                // show correct body as active
+                poolButton.setAttribute("active", true)
+                spaButton.setAttribute("active", false)
+                // show current seek temperature
+                targetTempDisplay.textContent = poolState.poolSeekTemp
+                // show current heat status
+                let heatSrc = poolState.poolHeatSource
+                if (heatSrc == UNHEATED) {
+                    heatStatusDisplay.textContent = heatSrc
+                    heatStatusDisplay.setAttribute("active", false)
+                } else {
+                    let heatOn = poolState.activeFeatures.includes(HEATER)
+                    heatStatusDisplay.setAttribute("active", heatOn)
+                    heatStatusDisplay.textContent = heatSrc + " " + (heatOn ? "ON" : "OFF")
+                }
+            } else if (activeBody == SPA)  {
+                // show correct body as active
+                poolButton.setAttribute("active", false)
+                spaButton.setAttribute("active", true)
+                // show current seek temperature
+                targetTempDisplay.textContent = poolState.spaSeekTemp
+                // show current heat status
+                let heatSrc = poolState.spaHeatSource
+                if (heatSrc == UNHEATED) {
+                    heatStatusDisplay.setAttribute("active", heatOn)
+                    heatStatusDisplay.textContent = heatSrc
+                } else {
+                    let heatOn = poolState.activeFeatures.includes(HEATER)
+                    heatStatusDisplay.setAttribute("active", heatOn)
+                    heatStatusDisplay.textContent = heatSrc + " " + (heatOn ? "ON" : "OFF")
+                }
             } else {
-                let heatOn = poolState.activeFeatures.includes(HEATER)
-                heatStatusDisplay.setAttribute("active", heatOn)
-                heatStatusDisplay.textContent = heatSrc + " " + (heatOn ? "ON" : "OFF")
+                console.log("bad active body? " + activeBody)
             }
-        } else if (activeBody == SPA)  {
-            // show correct body as active
-            poolButton.setAttribute("active", false)
-            spaButton.setAttribute("active", true)
-            // show current seek temperature
-            targetTempDisplay.textContent = poolState.spaSeekTemp
-            // show current heat status
-            let heatSrc = poolState.spaHeatSource
-            if (heatSrc == "UNHEATED") {
-                heatStatusDisplay.setAttribute("active", heatOn)
-                heatStatusDisplay.textContent = heatSrc
-            } else {
-                let heatOn = poolState.activeFeatures.includes(HEATER)
-                heatStatusDisplay.setAttribute("active", heatOn)
-                heatStatusDisplay.textContent = heatSrc + " " + (heatOn ? "ON" : "OFF")
+        
+            // all elements should be visible for active states
+            for (var li of activePropElems) {
+                li.style.display = ""
+            }
+        for (var li of inactivePropElems) {
+                li.style.display = ""
             }
         } else {
-            console.log("bad active body? " + activeBody)
-        }
-        
-        // all elements should be visible for active states
-        for (var li of activePropElems) {
-            li.style.display = ""
-        }
-        for (var li of inactivePropElems) {
-            li.style.display = ""            
-        }
-    } else {
-        poolButton.setAttribute("active", false)
-        spaButton.setAttribute("active", false)
-        // only inactive properties should be visible for inactive states
-        for (var li of activePropElems) {
-            li.style.display = "none"
-        }
-        for (var li of inactivePropElems) {
-            li.style.display = ""            
+            poolButton.setAttribute("active", false)
+            spaButton.setAttribute("active", false)
+            // only inactive properties should be visible for inactive states
+            for (var li of activePropElems) {
+                li.style.display = "none"
+            }
+            for (var li of inactivePropElems) {
+                li.style.display = ""
+            }
         }
     }
 })
@@ -154,7 +168,7 @@ function seekRequest(body, targetTemp) {
 
 // toggle the power state for bodies and features, respectively
 function toggleBody(body) {
-    let requestedState = (currentState.active && currentState.activeBody == body) ? OFF : ON
+    let requestedState = (currentState.statusType == ACTIVE && currentState.activeBody == body) ? OFF : ON
     bodyRequest(body, requestedState)
 }
 function toggleFeature(feature) {

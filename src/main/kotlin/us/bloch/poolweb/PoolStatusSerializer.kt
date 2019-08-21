@@ -6,7 +6,9 @@ import com.fasterxml.jackson.databind.ser.std.StdSerializer
 import us.bloch.pool.ActivePoolStatus
 import us.bloch.pool.InactivePoolStatus
 import us.bloch.pool.PoolStatus
-import java.lang.AssertionError
+import us.bloch.pool.UnreachablePoolStatus
+
+enum class PoolStatusType { ACTIVE, INACTIVE, UNREACHABLE } // could also try to serialize the class name with value.class
 
 // Jackson doesn't magically know how to serialize a PoolStatus
 class PoolStatusSerializer : StdSerializer<PoolStatus>(PoolStatus::class.java) {
@@ -17,25 +19,34 @@ class PoolStatusSerializer : StdSerializer<PoolStatus>(PoolStatus::class.java) {
             return
         }
         gen!!.writeStartObject()
-        if (value is ActivePoolStatus) {
-            gen.writeBooleanField("active", true)
+        if (value is UnreachablePoolStatus) {
+            gen.writeObjectField("statusType", PoolStatusType.UNREACHABLE)
+            gen.writeObjectField("since", value.lastContact())
+        } else if (value is ActivePoolStatus) {
+            gen.writeObjectField("statusType", PoolStatusType.ACTIVE)
             gen.writeObjectField("activeFeatures", value.activeFeatures())
             gen.writeObjectField("activeBody", value.activeBody())
             gen.writeNumberField("airTemp", value.airTemp())
             gen.writeNumberField("waterTemp", value.waterTemp())
             gen.writeNumberField("pumpSpeed", value.pumpSpeed())
             gen.writeNumberField("pumpPower", value.pumpPower())
+            // this has to be duplicated now since there is no public class for reachable pool status
+            gen.writeNumberField("poolSeekTemp", value.poolSeekTemperature())
+            gen.writeNumberField("spaSeekTemp", value.spaSeekTemperature())
+            gen.writeObjectField("poolHeatSource", value.poolHeatSource())
+            gen.writeObjectField("spaHeatSource", value.spaHeatSource())
         } else if (value is InactivePoolStatus) {
-            gen.writeBooleanField("active", false)
+            gen.writeObjectField("statusType", PoolStatusType.INACTIVE)
             gen.writeObjectField("activeFeatures", value.activeFeatures())
             gen.writeNumberField("airTemp", value.airTemp())
+            // this has to be duplicated now since there is no public class for reachable pool status
+            gen.writeNumberField("poolSeekTemp", value.poolSeekTemperature())
+            gen.writeNumberField("spaSeekTemp", value.spaSeekTemperature())
+            gen.writeObjectField("poolHeatSource", value.poolHeatSource())
+            gen.writeObjectField("spaHeatSource", value.spaHeatSource())
         } else {
             throw AssertionError("Bad type on pool status object?")
         }
-        gen.writeNumberField("poolSeekTemp", value.poolSeekTemperature())
-        gen.writeNumberField("spaSeekTemp", value.spaSeekTemperature())
-        gen.writeObjectField("poolHeatSource", value.poolHeatSource())
-        gen.writeObjectField("spaHeatSource", value.spaHeatSource())
         gen.writeEndObject()
     }
 

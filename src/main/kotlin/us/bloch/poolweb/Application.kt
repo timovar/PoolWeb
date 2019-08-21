@@ -1,22 +1,22 @@
 package us.bloch.poolweb
 
-import com.fasterxml.jackson.core.util.DefaultIndenter
-import com.fasterxml.jackson.core.util.DefaultPrettyPrinter
 import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.SerializationFeature
 import com.fasterxml.jackson.databind.module.SimpleModule
-import io.ktor.application.*
+import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import io.ktor.application.Application
+import io.ktor.application.call
+import io.ktor.application.install
+import io.ktor.application.log
 import io.ktor.auth.Authentication
 import io.ktor.auth.UserIdPrincipal
 import io.ktor.auth.authenticate
 import io.ktor.auth.basic
-import io.ktor.client.utils.CacheControl
 import io.ktor.features.ContentNegotiation
-import io.ktor.http.CacheControl.*
+import io.ktor.http.CacheControl.NoCache
 import io.ktor.http.ContentType
 import io.ktor.http.content.resources
 import io.ktor.http.content.static
-import io.ktor.jackson.jackson
+import io.ktor.jackson.JacksonConverter
 import io.ktor.request.receive
 import io.ktor.response.cacheControl
 import io.ktor.response.respond
@@ -27,7 +27,6 @@ import io.ktor.routing.post
 import io.ktor.routing.route
 import io.ktor.routing.routing
 import io.ktor.server.jetty.EngineMain
-import io.ktor.sessions.Sessions
 import us.bloch.pool.PoolController
 
 fun main(args: Array<String>): Unit = EngineMain.main(args)
@@ -48,22 +47,22 @@ fun Application.module() {
             }
         }
     }
-    install(ContentNegotiation) {
-        jackson {
-            configure(SerializationFeature.INDENT_OUTPUT, true)
-            setDefaultPrettyPrinter(DefaultPrettyPrinter().apply {
-                indentArraysWith(DefaultPrettyPrinter.FixedSpaceIndenter.instance)
-                indentObjectsWith(DefaultIndenter("  ", "\n"))
-            })
-        }
-    }
 
-    // Jackson ObjectMapper for serializing pool status for SSE.
-    // todo use this same object for ktor content negotiation instead of making a new one
-    val mapper = ObjectMapper()
-    val poolStatusSerModule = SimpleModule("PoolStatus serializer")
-    poolStatusSerModule.addSerializer(PoolStatusSerializer())
-    mapper.registerModule(poolStatusSerModule)
+    // Jackson ObjectMapper for serializing pool status for SSE, and deserializing requests.
+    val mapper = ObjectMapper().apply {
+        val poolStatusSerModule = SimpleModule("PoolStatus serializer")
+        poolStatusSerModule.addSerializer(PoolStatusSerializer())
+        // todo need modules for optional and time?
+        registerModule(poolStatusSerModule)
+        registerKotlinModule()
+
+        // I thought this was false by default, but now it looks like it isn't
+        // JS EventSource chokes if the event data is over multiple lines, apparently.
+        //configure(SerializationFeature.INDENT_OUTPUT, false)
+    }
+    install(ContentNegotiation) {
+        register(ContentType.Application.Json, JacksonConverter(mapper))
+    }
 
     routing {
         // We want authentication for all the interesting routes here.
