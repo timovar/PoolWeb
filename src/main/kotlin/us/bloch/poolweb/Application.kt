@@ -27,20 +27,29 @@ import io.ktor.routing.post
 import io.ktor.routing.route
 import io.ktor.routing.routing
 import io.ktor.server.jetty.EngineMain
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.BroadcastChannel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ConflatedBroadcastChannel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import us.bloch.pool.PoolController
+import us.bloch.pool.PoolStatus
+import kotlin.concurrent.thread
 
 fun main(args: Array<String>): Unit = EngineMain.main(args)
 
+@UseExperimental(ExperimentalCoroutinesApi::class)
 fun Application.module() {
     // Set up pool controller event callback to push pool events to clients
     val pool = PoolController("/dev/ttyUSB0") // todo this should probably be configurable.
-    // todo figure out whether to do encryption in this server, or with a proxy
+    // We handle SSL with a back proxy
     install(Authentication) {
         basic("basic") {
             realm = "pool controls" // whatever, I dunno. Can look this up later.
             // based on demo code. Is this couth? todo look up principal types
             validate { cred ->
-                // todo how do we store credentials? Some sort of salted hash?Probably don't want to leave it hard-coded here.
+                // todo store this somewhere else, possibly as a hash
                 if (cred.name == "pool" && cred.password == "test")
                 UserIdPrincipal(cred.name)
                 else null
@@ -52,7 +61,6 @@ fun Application.module() {
     val mapper = ObjectMapper().apply {
         val poolStatusSerModule = SimpleModule("PoolStatus serializer")
         poolStatusSerModule.addSerializer(PoolStatusSerializer())
-        // todo need modules for optional and time?
         registerModule(poolStatusSerModule)
         registerKotlinModule()
 
@@ -62,6 +70,13 @@ fun Application.module() {
     }
     install(ContentNegotiation) {
         register(ContentType.Application.Json, JacksonConverter(mapper))
+    }
+
+    // adapt PoolController's BlockingQueue-based event queue for use with coroutines
+    val evtChannel = ConflatedBroadcastChannel<PoolStatus>()
+    pool.addStatusListener { status ->
+        log.info("got pool event: $status")
+        runBlocking { evtChannel.send(status) }
     }
 
     routing {
@@ -74,23 +89,18 @@ fun Application.module() {
                     // this goes on until the client disappears
                     call.response.cacheControl(NoCache(null))
                     call.respondTextWriter(contentType = ContentType.Text.EventStream) {
-                        pool.subscribe().use { sub ->
-                            log.info("subscribed to pool events")
-                            // we send an initial status so the client has something to display quickly.
-                            // we could alternatively build the HTML dynamically,
-                            // and send it pre-populated with initial values. todo is that better?
-                            val initialStatus = pool.status()
+                        log.info("subscribed to pool events")
+                        val initialStatus = pool.status()
+                        write("event: poolUpdate\n" +
+                                "data: ${mapper.writeValueAsString(initialStatus)}\n\n")
+                        flush()
+                        val subscription = evtChannel.openSubscription()
+                        while (true) {
+                            val newStatus = subscription.receive()
+                            log.info("sending update to $this")
                             write("event: poolUpdate\n" +
-                                    "data: ${mapper.writeValueAsString(initialStatus)}\n\n")
+                                    "data: ${mapper.writeValueAsString(newStatus)}\n\n")
                             flush()
-                            val eventQueue = sub.queue()
-                            while (true) {
-                                val newStatus = eventQueue.take()
-                                log.info("got pool event: $newStatus")
-                                write("event: poolUpdate\n" +
-                                        "data: ${mapper.writeValueAsString(newStatus)} \n\n")
-                                flush()
-                            }
                         }
                     }
                 }

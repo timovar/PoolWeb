@@ -81,14 +81,12 @@ button {
     font-weight: 700;
     min-height: 4rem;
     border-radius: .25rem;
+    background-color:silver
 }
 
 /* Body and feature control buttons.
  * Colored in when the feature is on, gray when it's off
  */
-.toggleControls button[active=false] {
-    background-color:silver
-}
 .toggleControls button[active=true] {
     background-color: limegreen
 }
@@ -110,11 +108,11 @@ button.tempUp {
 /* If there's a mouse or something that can hover over the buttons,
  * make them darker when they're being hovered over. */
 @media(hover) {
-    button[active=false]:hover {
+    button:hover {
         background-color: darkgray;
     }
     button[active=true]:hover {
-        background-color: forestgreen
+        background-color: forestgreen;
     }
     button.tempUp:hover {
         background-color: darkorange;

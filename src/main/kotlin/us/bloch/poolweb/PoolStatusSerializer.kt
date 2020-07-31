@@ -3,6 +3,7 @@ package us.bloch.poolweb
 import com.fasterxml.jackson.core.JsonGenerator
 import com.fasterxml.jackson.databind.SerializerProvider
 import com.fasterxml.jackson.databind.ser.std.StdSerializer
+import io.ktor.http.toHttpDateString
 import us.bloch.pool.ActivePoolStatus
 import us.bloch.pool.InactivePoolStatus
 import us.bloch.pool.PoolStatus
@@ -21,7 +22,12 @@ class PoolStatusSerializer : StdSerializer<PoolStatus>(PoolStatus::class.java) {
         gen!!.writeStartObject()
         if (value is UnreachablePoolStatus) {
             gen.writeObjectField("statusType", PoolStatusType.UNREACHABLE)
-            gen.writeObjectField("since", value.lastContact())
+            if (value.lastContact().isPresent) {
+                gen.writeObjectField("since", value.lastContact().get().toHttpDateString())
+            } else {
+                gen.writeStringField("since", "NEVER")
+            }
+
         } else if (value is ActivePoolStatus) {
             gen.writeObjectField("statusType", PoolStatusType.ACTIVE)
             gen.writeObjectField("activeFeatures", value.activeFeatures())

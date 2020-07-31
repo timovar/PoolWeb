@@ -9,10 +9,7 @@
     <!-- could dynamically generate this based on some description from the server?
          or dynamically populate initial values...
          for now set display: none on the whole thing until we have values -->
-    <article class="poolControls" id="poolControls" style="display: none">
-      <header>
-        <h1>Pool Remote</h1>
-      </header>
+    <template id="normalControls">
       <section class="toggleControls"> <!-- Body selection -->
         <ul>
           <li> <button id="poolButton" onclick="toggleBody(POOL)">Pool</button>
@@ -54,6 +51,25 @@
           <li> <button id="boostSwitch" onclick="toggleFeature(HEAT_BOOST)">Heat Boost</button> </li>
         </ul>
       </section>
+      </div>
+
+    </template>
+
+    <template id="staleControls">
+      <p>Lost connection to pool controller since <span id="lastFreshDate"></span></p>
+    </template>
+
+    <template id="disconnectedControls">
+      <p>Lost connection to server. Retrying in <span id="reconnectCountdown"></span>s.</p>
+      <br/>
+      <button id="reconnectButton" onclick="reconnectTime = Date.now()">Retry now</button>
+    </template>
+
+    <article class="poolControls" id="poolControls">
+      <header>
+        <h1>Pool Remote</h1>
+      </header>
+      <div id="controls"><p>Awaiting inital data...</p></div>
       <script src="poolClient.js"></script>
     </article>
   </body>

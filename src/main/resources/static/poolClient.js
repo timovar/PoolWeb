@@ -25,42 +25,100 @@ let UNREACHABLE = "UNREACHABLE"
 let ON = "ON"
 let OFF = "OFF"
 
-let poolControls = document.getElementById("poolControls")
+// CONTROL SETS
+// controls and information to display when the server is properly connected to the pool controller
+let normalControls = document.getElementById("normalControls").content.cloneNode(true)
+// display for when the server reports that it has no new information, for example when the controller is disconnected or unresponsive
+let staleControls = document.getElementById("staleControls").content.cloneNode(true)
+// controls for when the connection to the server event source has been lost
+let disconnectedControls = document.getElementById("disconnectedControls").content.cloneNode(true)
+// container <div> for controls
+let controls = document.getElementById("controls")
 
+// CONTROL ELEMENTS, NORMAL
 // span elements, to use with data from pool states
-let waterTempDisplay = document.getElementById("waterTemp")
-let targetTempDisplay = document.getElementById("targetTemp")
-let heatStatusDisplay = document.getElementById("heatStatus")
-let airTempDisplay = document.getElementById("airTemp")
-let pumpSpeedDisplay = document.getElementById("pumpSpeed")
-let pumpPowerDisplay = document.getElementById("pumpPower")
+let waterTempDisplay = normalControls.getElementById("waterTemp")
+let targetTempDisplay = normalControls.getElementById("targetTemp")
+let heatStatusDisplay = normalControls.getElementById("heatStatus")
+let airTempDisplay = normalControls.getElementById("airTemp")
+let pumpSpeedDisplay = normalControls.getElementById("pumpSpeed")
+let pumpPowerDisplay = normalControls.getElementById("pumpPower")
 
 // buttons for bodies of water
-let poolButton = document.getElementById("poolButton")
-let spaButton = document.getElementById("spaButton")
+let poolButton = normalControls.getElementById("poolButton")
+let spaButton = normalControls.getElementById("spaButton")
 
 // switches for features
-let lightSwitch = document.getElementById("lightSwitch")
-let jetsSwitch = document.getElementById("jetsSwitch")
-let boostSwitch = document.getElementById("boostSwitch")
+let lightSwitch = normalControls.getElementById("lightSwitch")
+let jetsSwitch = normalControls.getElementById("jetsSwitch")
+let boostSwitch = normalControls.getElementById("boostSwitch")
 
-/* <li> elements for pool state information for active and inactive properties */
-let inactivePropElems = document.querySelectorAll("[inactiveProperty]")
-let activePropElems = document.querySelectorAll("[activeProperty]")
+// <li> elements for pool state information for active and inactive properties
+let inactivePropElems = normalControls.querySelectorAll("[inactiveProperty]")
+let activePropElems = normalControls.querySelectorAll("[activeProperty]")
 
-// event source for pool state updates from the server
-let poolEvtSrc = new EventSource("/pool/events")
+// CONTROL ELEMENTS, STALE
+let lastFreshDate = staleControls.getElementById("lastFreshDate")
 
-var currentState = null
+//CONTROL ELEMENTS, DISCONNECTED
+let reconnectCountdown = disconnectedControls.getElementById("reconnectCountdown")
+let reconnectButton = disconnectedControls.getElementById("reconnectButton")
 
-poolEvtSrc.addEventListener("poolUpdate", function(evt) {
-    poolControls.style.display="" // todo do this better to actually support new status types
+// constants for control sets
+let CTL_UNINITIALIZED = -1
+let CTL_NORMAL = 0
+let CTL_STALE = 1
+let CTL_DISCONNECTED = 2
+
+// PROGRAM STATE
+// the currently displayed set of controls
+var currentControl = CTL_UNINITIALIZED
+// the last state received from the server
+var currentState
+// the next time to try reconnecting to the pool events (when disconnected)
+var reconnectTime
+
+// Connect to pool state updates from the server
+function connectPool(reconnectDelay) {
+    let maxDelay = 512000;
+    var nextDelay = Math.min(maxDelay, 2 * reconnectDelay);
+    let poolEvtSrc = new EventSource("/pool/events")
+    poolEvtSrc.onopen = function(e) {
+        console.log("connected")
+        nextDelay = 1000;
+    }
+    poolEvtSrc.onerror = function(e) {
+        // attempt to reconnect on "fatal" errors
+        if (this.readyState == this.CLOSED) {
+            console.log("disconnected")
+            reconnectTime = Date.now() + reconnectDelay;
+            let remaining = Math.max(0, Math.round((reconnectTime - Date.now()) / 1000))
+            reconnectCountdown.textContent = remaining;
+            setControlDisplay(CTL_DISCONNECTED);
+            let countdownTimer = setInterval(() => {
+                    let remaining = Math.max(0, Math.round((reconnectTime - Date.now()) / 1000))
+                    reconnectCountdown.textContent = remaining;
+                    if (Date.now() >= reconnectTime) {
+                        clearInterval(countdownTimer)
+                        connectPool(nextDelay);
+                    }
+                },
+                1000);
+        }
+    }
+    poolEvtSrc.addEventListener("poolUpdate", onPoolUpdate);
+}
+connectPool(1000);
+
+function onPoolUpdate(evt) {
     console.log(evt.data)
     let poolState = JSON.parse(evt.data)
     currentState = poolState
     if (poolState.statusType == UNREACHABLE) {
-        poolControls.style.display="none" // todo something, anything at all
+        setControlDisplay(CTL_STALE);
+        lastFreshDate.textContent = poolState.since;
     } else {
+        setControlDisplay(CTL_NORMAL);
         // update feature states on controls
         lightSwitch.setAttribute("active", poolState.activeFeatures.includes(LIGHT))
         jetsSwitch.setAttribute("active", poolState.activeFeatures.includes(JETS))
@@ -130,7 +188,8 @@ poolEvtSrc.addEventListener("poolUpdate", function(evt) {
             }
         }
     }
-})
+}
+
 
 /* Send a request to the server to change the state of a body.
  * body must be POOL or SPA, 
@@ -181,4 +240,23 @@ function adjTemp(adjustment) {
     let body = currentState.activeBody
     let temp = (body == POOL ? currentState.poolSeekTemp : currentState.spaSeekTemp) + adjustment
     seekRequest(body, temp)
+}
+
+// sets which controls are displayed, modifying the DOM if only if necessary
+function setControlDisplay(control) {
+    let ctlArray = [normalControls, staleControls, disconnectedControls]
+    if (currentControl != control) {
+        let oldControls = controls.children;
+        if (currentControl != CTL_UNINITIALIZED) {
+            // refill the DocumentFragment for the old control set for later use
+            ctlArray[currentControl].append(...oldControls);
+        } else {
+            // ...or get rid of the initial contents (from before our initial event), which we will not need again
+            for (var elem of oldControls)
+                controls.removeChild(elem);
+        }
+        // move the new control set from its DocumentFragment to the page
+        controls.append(ctlArray[control])
+        currentControl = control;
+    }
 }
