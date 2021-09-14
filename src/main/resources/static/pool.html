@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <title>Pool Remote</title>
     <link rel="stylesheet" href="style.css">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
   </head>
   <body>
     <!-- could dynamically generate this based on some description from the server?
@@ -22,7 +23,7 @@
             <h2>Water Temperature</h2>
             <ul>
               <div id="tempDisplay">
-                <span id="waterTemp"></span>° / <span id="targetTemp"></span>°F
+                <span id="waterTemp"></span>° / <span id="targetTemp" pending="false"></span>°F
               </div>
               <li id="heatBtns">
                 <button class="tempDown" onclick="adjTemp(-1)">▼</button>
@@ -51,7 +52,6 @@
           <li> <button id="boostSwitch" onclick="toggleFeature(HEAT_BOOST)">Heat Boost</button> </li>
         </ul>
       </section>
-      </div>
 
     </template>
 

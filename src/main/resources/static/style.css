@@ -73,6 +73,10 @@ html {
     margin-left: 1em
 }
 
+/* When there is a pending change to the target temperature, show it in gray */
+#targetTemp[pending=true] {
+    color: darkgray;
+}
 
 /* Button stuff */
 button {

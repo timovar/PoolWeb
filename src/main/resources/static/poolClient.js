@@ -78,6 +78,10 @@ var currentState
 // the next time to try reconnecting to the pool events (when disconnected)
 var reconnectTime
 
+// A desired future target temperature, set on this remote control but not yet acknowledged by the server
+var pendingTempUpdate = null
+var targetTempSendTime = 0
+
 // Connect to pool state updates from the server
 function connectPool(reconnectDelay) {
     let maxDelay = 512000;
@@ -132,13 +136,16 @@ function onPoolUpdate(evt) {
             waterTempDisplay.textContent = poolState.waterTemp
             pumpSpeedDisplay.textContent = poolState.pumpSpeed
             pumpPowerDisplay.textContent = poolState.pumpPower
+            // any temperature information received while we are pending a temperature send (i.e. user is changing the temperature right now) should be ignored
+            let pendingTempSend = Date.now() < targetTempSendTime
+            targetTempDisplay.setAttribute("pending", pendingTempSend)
             let activeBody = poolState.activeBody
             if (activeBody == POOL) {
                 // show correct body as active
                 poolButton.setAttribute("active", true)
                 spaButton.setAttribute("active", false)
                 // show current seek temperature
-                targetTempDisplay.textContent = poolState.poolSeekTemp
+                if (!pendingTempSend) targetTempDisplay.textContent = poolState.poolSeekTemp
                 // show current heat status
                 let heatSrc = poolState.poolHeatSource
                 if (heatSrc == UNHEATED) {
@@ -154,7 +161,7 @@ function onPoolUpdate(evt) {
                 poolButton.setAttribute("active", false)
                 spaButton.setAttribute("active", true)
                 // show current seek temperature
-                targetTempDisplay.textContent = poolState.spaSeekTemp
+                if (!pendingTempSend) targetTempDisplay.textContent = poolState.spaSeekTemp
                 // show current heat status
                 let heatSrc = poolState.spaHeatSource
                 if (heatSrc == UNHEATED) {
@@ -237,9 +244,28 @@ function toggleFeature(feature) {
 
 // adjust the seek temperature relative to its current value
 function adjTemp(adjustment) {
-    let body = currentState.activeBody
-    let temp = (body == POOL ? currentState.poolSeekTemp : currentState.spaSeekTemp) + adjustment
-    seekRequest(body, temp)
+    if (pendingTempUpdate == null) {
+        let body = currentState.activeBody
+        if (body == POOL) {
+            pendingTempUpdate = { body: body, temp: currentState.poolSeekTemp + adjustment }
+        } else if (body == SPA) {
+            pendingTempUpdate = { body: body, temp: currentState.spaSeekTemp + adjustment }
+        } else {
+            console.log("bad active body in adjTemp")
+        }
+        let timer = setInterval(function() {
+            if (Date.now() >= targetTempSendTime) {
+                seekRequest(pendingTempUpdate.body, pendingTempUpdate.temp)
+                pendingTempUpdate = null
+                clearInterval(timer)
+            }
+        }, 250)
+    } else {
+        pendingTempUpdate.temp += adjustment
+    }
+    targetTempDisplay.setAttribute("pending", true)
+    targetTempDisplay.textContent = pendingTempUpdate.temp
+    targetTempSendTime = Date.now() + 500
 }
 
 // sets which controls are displayed, modifying the DOM if only if necessary

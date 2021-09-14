@@ -43,6 +43,8 @@ fun main(args: Array<String>): Unit = EngineMain.main(args)
 fun Application.module() {
     // Set up pool controller event callback to push pool events to clients
     val pool = PoolController("/dev/ttyUSB0") // todo this should probably be configurable.
+    pool.synchronizeClock()
+
     // We handle SSL with a back proxy
     install(Authentication) {
         basic("basic") {
