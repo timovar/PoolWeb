@@ -165,7 +165,7 @@ function onPoolUpdate(evt) {
                 // show current heat status
                 let heatSrc = poolState.spaHeatSource
                 if (heatSrc == UNHEATED) {
-                    heatStatusDisplay.setAttribute("active", heatOn)
+                    heatStatusDisplay.setAttribute("active", false)
                     heatStatusDisplay.textContent = heatSrc
                 } else {
                     let heatOn = poolState.activeFeatures.includes(HEATER)
