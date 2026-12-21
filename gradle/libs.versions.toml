@@ -1,0 +1,7 @@
+[versions]
+logbackClassic = "1.4.11"
+pool = "1.0-SNAPSHOT"
+
+[libraries]
+logbackClassic = { group = "ch.qos.logback", name = "logback-classic", version.ref = "logbackClassic" }
+pool = { group = "us.bloch", name = "Pool", version.ref = "pool" }

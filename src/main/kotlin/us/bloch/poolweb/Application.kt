@@ -3,47 +3,42 @@ package us.bloch.poolweb
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.module.SimpleModule
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
-import io.ktor.application.Application
-import io.ktor.application.call
-import io.ktor.application.install
-import io.ktor.application.log
-import io.ktor.auth.Authentication
-import io.ktor.auth.UserIdPrincipal
-import io.ktor.auth.authenticate
-import io.ktor.auth.basic
-import io.ktor.features.ContentNegotiation
+import io.ktor.server.application.Application
+import io.ktor.server.application.call
+import io.ktor.server.application.install
+import io.ktor.server.application.log
+import io.ktor.server.auth.Authentication
+import io.ktor.server.auth.UserIdPrincipal
+import io.ktor.server.auth.authenticate
+import io.ktor.server.auth.basic
+import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.http.CacheControl.NoCache
 import io.ktor.http.ContentType
-import io.ktor.http.content.resources
-import io.ktor.http.content.static
-import io.ktor.jackson.JacksonConverter
-import io.ktor.request.receive
-import io.ktor.response.cacheControl
-import io.ktor.response.respond
-import io.ktor.response.respondRedirect
-import io.ktor.response.respondTextWriter
-import io.ktor.routing.get
-import io.ktor.routing.post
-import io.ktor.routing.route
-import io.ktor.routing.routing
-import io.ktor.server.jetty.EngineMain
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.channels.BroadcastChannel
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.ConflatedBroadcastChannel
+import io.ktor.server.http.content.staticResources
+import io.ktor.serialization.jackson.JacksonConverter
+import io.ktor.server.request.receive
+import io.ktor.server.response.cacheControl
+import io.ktor.server.response.respond
+import io.ktor.server.response.respondRedirect
+import io.ktor.server.response.respondTextWriter
+import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import io.ktor.server.routing.route
+import io.ktor.server.routing.routing
+import io.ktor.server.jetty.jakarta.EngineMain
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import us.bloch.pool.PoolController
 import us.bloch.pool.PoolStatus
+import us.bloch.pool.UnreachablePoolStatus
 import kotlin.concurrent.thread
 
 fun main(args: Array<String>): Unit = EngineMain.main(args)
 
-@UseExperimental(ExperimentalCoroutinesApi::class)
 fun Application.module() {
     // Set up pool controller event callback to push pool events to clients
-    val pool = PoolController("/dev/ttyUSB0") // todo this should probably be configurable.
-    pool.synchronizeClock()
+    val pool = PoolController.open("/dev/ttyUSB0") // todo this should probably be configurable.
 
     // We handle SSL with a back proxy
     install(Authentication) {
@@ -75,10 +70,10 @@ fun Application.module() {
     }
 
     // adapt PoolController's BlockingQueue-based event queue for use with coroutines
-    val evtChannel = ConflatedBroadcastChannel<PoolStatus>()
+    val evtChannel = MutableStateFlow<PoolStatus>(pool.status())
     pool.addStatusListener { status ->
         log.info("got pool event: $status")
-        runBlocking { evtChannel.send(status) }
+        runBlocking { evtChannel.emit(status) }
     }
 
     routing {
@@ -96,9 +91,7 @@ fun Application.module() {
                         write("event: poolUpdate\n" +
                                 "data: ${mapper.writeValueAsString(initialStatus)}\n\n")
                         flush()
-                        val subscription = evtChannel.openSubscription()
-                        while (true) {
-                            val newStatus = subscription.receive()
+                        evtChannel.collect { newStatus ->
                             log.info("sending update to $this")
                             write("event: poolUpdate\n" +
                                     "data: ${mapper.writeValueAsString(newStatus)}\n\n")
@@ -134,8 +127,6 @@ fun Application.module() {
             }
         }
         get("/") { call.respondRedirect("/static/pool.html") } // this may be more interesting with authorization
-        static("/static") {
-            resources("static")
-        }
+        staticResources("/static", "static")
     }
 }

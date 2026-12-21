@@ -1,29 +1,29 @@
 group = "us.bloch.poolweb"
 version = "1.0-SNAPSHOT"
 
-val ktorVersion = "1.2.3"
-
 repositories {
     mavenCentral()
 }
 
 plugins {
-    kotlin("jvm") version "1.3.41"
+    kotlin("jvm") version "2.5.0"
     application
 }
 
 application {
-    mainClassName = "io.ktor.server.jetty.EngineMain"
+    mainClass = "us.bloch.poolweb.ApplicationKt"
 }
 
 kotlin {
+    jvmToolchain(25)
+
     dependencies {
-        implementation(kotlin("stdlib-jdk8"))
-        implementation("io.ktor:ktor-server-core:$ktorVersion")
-        implementation("io.ktor:ktor-server-jetty:$ktorVersion")
-        implementation("io.ktor:ktor-jackson:$ktorVersion")
-        implementation("io.ktor:ktor-auth:$ktorVersion")
-        implementation("ch.qos.logback:logback-classic:1.2.1")
-        implementation(files("lib/Pool.jar"))
+        implementation(ktorLibs.server.core)
+        implementation(ktorLibs.server.jetty)
+        implementation(ktorLibs.server.contentNegotiation)
+        implementation(ktorLibs.server.auth)
+        implementation(ktorLibs.serialization.jackson)
+        implementation(libs.logbackClassic)
+        implementation(libs.pool)
     }
 }

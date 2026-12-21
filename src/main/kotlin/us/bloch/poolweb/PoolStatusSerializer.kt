@@ -3,7 +3,7 @@ package us.bloch.poolweb
 import com.fasterxml.jackson.core.JsonGenerator
 import com.fasterxml.jackson.databind.SerializerProvider
 import com.fasterxml.jackson.databind.ser.std.StdSerializer
-import io.ktor.http.toHttpDateString
+import io.ktor.server.http.toHttpDateString
 import us.bloch.pool.ActivePoolStatus
 import us.bloch.pool.InactivePoolStatus
 import us.bloch.pool.PoolStatus
@@ -34,8 +34,8 @@ class PoolStatusSerializer : StdSerializer<PoolStatus>(PoolStatus::class.java) {
             gen.writeObjectField("activeBody", value.activeBody())
             gen.writeNumberField("airTemp", value.airTemp())
             gen.writeNumberField("waterTemp", value.waterTemp())
-            gen.writeNumberField("pumpSpeed", value.pumpSpeed())
-            gen.writeNumberField("pumpPower", value.pumpPower())
+            gen.writeNumberField("pumpSpeed", value.pumpStatus().speedInRpm())
+            gen.writeNumberField("pumpPower", value.pumpStatus().powerInWatts())
             // this has to be duplicated now since there is no public class for reachable pool status
             gen.writeNumberField("poolSeekTemp", value.poolSeekTemperature())
             gen.writeNumberField("spaSeekTemp", value.spaSeekTemperature())
