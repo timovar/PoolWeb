@@ -3,7 +3,7 @@ package us.bloch.poolweb
 import com.fasterxml.jackson.core.JsonGenerator
 import com.fasterxml.jackson.databind.SerializerProvider
 import com.fasterxml.jackson.databind.ser.std.StdSerializer
-import io.ktor.server.http.toHttpDateString
+import io.ktor.server.http.*
 import us.bloch.pool.ActivePoolStatus
 import us.bloch.pool.InactivePoolStatus
 import us.bloch.pool.PoolStatus

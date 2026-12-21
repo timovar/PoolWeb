@@ -3,36 +3,21 @@ package us.bloch.poolweb
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.module.SimpleModule
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
-import io.ktor.server.application.Application
-import io.ktor.server.application.call
-import io.ktor.server.application.install
-import io.ktor.server.application.log
-import io.ktor.server.auth.Authentication
-import io.ktor.server.auth.UserIdPrincipal
-import io.ktor.server.auth.authenticate
-import io.ktor.server.auth.basic
-import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
-import io.ktor.http.CacheControl.NoCache
-import io.ktor.http.ContentType
-import io.ktor.server.http.content.staticResources
-import io.ktor.serialization.jackson.JacksonConverter
-import io.ktor.server.request.receive
-import io.ktor.server.response.cacheControl
-import io.ktor.server.response.respond
-import io.ktor.server.response.respondRedirect
-import io.ktor.server.response.respondTextWriter
-import io.ktor.server.routing.get
-import io.ktor.server.routing.post
-import io.ktor.server.routing.route
-import io.ktor.server.routing.routing
-import io.ktor.server.jetty.jakarta.EngineMain
+import io.ktor.http.*
+import io.ktor.http.CacheControl.*
+import io.ktor.serialization.jackson.*
+import io.ktor.server.application.*
+import io.ktor.server.auth.*
+import io.ktor.server.http.content.*
+import io.ktor.server.jetty.jakarta.*
+import io.ktor.server.plugins.contentnegotiation.*
+import io.ktor.server.request.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import us.bloch.pool.PoolController
 import us.bloch.pool.PoolStatus
-import us.bloch.pool.UnreachablePoolStatus
-import kotlin.concurrent.thread
 
 fun main(args: Array<String>): Unit = EngineMain.main(args)
 
