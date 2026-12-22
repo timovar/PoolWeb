@@ -60,7 +60,7 @@ fun Application.module() {
     val evtChannel = MutableStateFlow<PoolStatus>(pool.status())
     pool.addStatusListener { status ->
         log.info("got pool event: $status")
-        runBlocking { evtChannel.emit(status) }
+        evtChannel.value = status
     }
 
     routing {
