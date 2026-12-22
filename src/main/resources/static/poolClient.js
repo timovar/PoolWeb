@@ -5,13 +5,12 @@ let POOL = "POOL"
 let SPA = "SPA"
 
 // feature names, correspond to us.bloch.pool.Feature values
-let LIGHT = "LIGHT"
-let JETS = "JETS"
+let LIGHT = "AUX1"
+let JETS = "AUX3"
 let HEAT_BOOST = "HEAT_BOOST"
-let HEATER = "HEATER"
 
 // heat sources
-// HEATER is also a feature name.
+let HEATER = "HEATER"
 let SOLAR = "SOLAR"
 let SOLAR_PREF = "SOLAR_PREF"
 let UNHEATED = "UNHEATED"
