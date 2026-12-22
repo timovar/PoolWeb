@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.module.SimpleModule
 import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import io.ktor.http.*
-import io.ktor.http.CacheControl.*
 import io.ktor.serialization.jackson.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
@@ -16,7 +15,6 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.sse.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.runBlocking
 import us.bloch.pool.PoolController
 import us.bloch.pool.PoolStatus
 
@@ -31,10 +29,10 @@ fun Application.module() {
         basic("basic") {
             realm = "pool controls" // whatever, I dunno. Can look this up later.
             // based on demo code. Is this couth? todo look up principal types
-            validate { cred ->
+            validate { (val name, val password) ->
                 // todo store this somewhere else, possibly as a hash
-                if (cred.name == "pool" && cred.password == "test")
-                UserIdPrincipal(cred.name)
+                if (name == "pool" && password == "test")
+                UserIdPrincipal(name)
                 else null
             }
         }
@@ -78,8 +76,7 @@ fun Application.module() {
 
                 // body state change requests
                 post("body") {
-                    val request = call.receive<BodyRequest>()
-                    val (body, state) = request
+                    (val body, val state) = call.receive<BodyRequest>()
                     pool.setBodyState(body, state)
                     call.respond(mapOf("OK" to true))
                 }
@@ -87,7 +84,7 @@ fun Application.module() {
                 // feature state change requests
                 post("feature") {
                     val request = call.receive<FeatureRequest>()
-                    log.info("feature request: ${request}")
+                    log.info("feature request: $request")
                     val (feature, state) = request
                     pool.setFeatureState(feature, state)
                     call.respond(mapOf("OK" to true))
@@ -95,8 +92,7 @@ fun Application.module() {
 
                 // temperature seek requests
                 post("seekTemp") {
-                    val request = call.receive<SeekTempRequest>()
-                    val (body, targetTemp) = request
+                    (val body, val targetTemp) = call.receive<SeekTempRequest>()
                     pool.setSeekTemp(body, targetTemp)
                     call.respond(mapOf("OK" to true))
                 }
