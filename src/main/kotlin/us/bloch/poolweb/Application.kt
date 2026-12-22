@@ -14,6 +14,7 @@ import io.ktor.server.plugins.contentnegotiation.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
+import io.ktor.server.sse.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import us.bloch.pool.PoolController
@@ -50,6 +51,7 @@ fun Application.module() {
         // JS EventSource chokes if the event data is over multiple lines, apparently.
         //configure(SerializationFeature.INDENT_OUTPUT, false)
     }
+    install(SSE)
     install(ContentNegotiation) {
         register(ContentType.Application.Json, JacksonConverter(mapper))
     }
@@ -67,21 +69,10 @@ fun Application.module() {
             // pool control and monitoring routes
             route("/pool") {
                 // SSE for pool status updates
-                get("events") {
-                    // this goes on until the client disappears
-                    call.response.cacheControl(NoCache(null))
-                    call.respondTextWriter(contentType = ContentType.Text.EventStream) {
-                        log.info("subscribed to pool events")
-                        val initialStatus = pool.status()
-                        write("event: poolUpdate\n" +
-                                "data: ${mapper.writeValueAsString(initialStatus)}\n\n")
-                        flush()
-                        evtChannel.collect { newStatus ->
-                            log.info("sending update to $this")
-                            write("event: poolUpdate\n" +
-                                    "data: ${mapper.writeValueAsString(newStatus)}\n\n")
-                            flush()
-                        }
+                sse("events", serialize = { _, it -> mapper.writeValueAsString(it)}) {
+                    evtChannel.collect { status ->
+                        log.info("sending update to $this")
+                        send(status, "poolUpdate")
                     }
                 }
 
