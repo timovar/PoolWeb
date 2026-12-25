@@ -17,23 +17,30 @@ import io.ktor.server.sse.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import us.bloch.pool.PoolController
 import us.bloch.pool.PoolStatus
+import java.security.MessageDigest
 
 fun main(args: Array<String>): Unit = EngineMain.main(args)
 
 fun Application.module() {
-    // Set up pool controller event callback to push pool events to clients
-    val pool = PoolController.open("/dev/ttyUSB0") // todo this should probably be configurable.
+    val config = ServerConfig.from(environment.config)
+    log.info("Starting PoolWeb with config: $config")
 
-    // We handle SSL with a back proxy
+    val pool = PoolController.open(config.serialPort)
+
+    val expectedUsername = config.auth.username.toByteArray(Charsets.UTF_8)
+    val expectedPassword = config.auth.password.toByteArray(Charsets.UTF_8)
+
     install(Authentication) {
         basic("basic") {
-            realm = "pool controls" // whatever, I dunno. Can look this up later.
-            // based on demo code. Is this couth? todo look up principal types
+            realm = "pool controls"
             validate { (val name, val password) ->
-                // todo store this somewhere else, possibly as a hash
-                if (name == "pool" && password == "test")
-                UserIdPrincipal(name)
-                else null
+                val usernameMatches = MessageDigest.isEqual(name.toByteArray(Charsets.UTF_8), expectedUsername)
+                val passwordMatches = MessageDigest.isEqual(password.toByteArray(Charsets.UTF_8), expectedPassword)
+                if (usernameMatches && passwordMatches) {
+                    UserIdPrincipal(name)
+                } else {
+                    null
+                }
             }
         }
     }
@@ -44,17 +51,19 @@ fun Application.module() {
         poolStatusSerModule.addSerializer(PoolStatusSerializer())
         registerModule(poolStatusSerModule)
         registerKotlinModule()
-
-        // I thought this was false by default, but now it looks like it isn't
-        // JS EventSource chokes if the event data is over multiple lines, apparently.
-        //configure(SerializationFeature.INDENT_OUTPUT, false)
     }
     install(SSE)
     install(ContentNegotiation) {
         register(ContentType.Application.Json, JacksonConverter(mapper))
     }
 
-    // adapt PoolController's BlockingQueue-based event queue for use with coroutines
+    // Set up PoolController's event callback and adapt its blocking behavior for coroutines via a MutableStateFlow.
+    // This will be used to push pool events to clients.
+    // If the server misses an update for a client, that update will be skipped for them.
+    // This is reasonable behavior for SSE: we are trying to provide clients with the most recent state at any time,
+    // not a complete record of states.
+    // If we did want to provide a complete record of states, we would provide an alternate method for doing so
+    // which handles relevant features like historical states.
     val evtChannel = MutableStateFlow<PoolStatus>(pool.status())
     pool.addStatusListener { status ->
         log.info("got pool event: $status")
@@ -98,7 +107,7 @@ fun Application.module() {
                 }
             }
         }
-        get("/") { call.respondRedirect("/static/pool.html") } // this may be more interesting with authorization
+        get("/") { call.respondRedirect("/static/pool.html") }
         staticResources("/static", "static")
     }
 }
