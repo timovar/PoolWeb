@@ -1,10 +1,8 @@
 package us.bloch.poolweb
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.module.SimpleModule
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import com.fasterxml.jackson.annotation.JsonTypeInfo
 import io.ktor.http.*
-import io.ktor.serialization.jackson.*
+import io.ktor.serialization.jackson3.*
 import io.ktor.server.application.*
 import io.ktor.server.auth.*
 import io.ktor.server.http.content.*
@@ -15,9 +13,26 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.sse.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import tools.jackson.databind.json.JsonMapper
+import tools.jackson.module.kotlin.kotlinModule
 import us.bloch.pool.PoolController
 import us.bloch.pool.PoolStatus
 import java.security.MessageDigest
+
+// Jackson mix-in attached to PoolStatus so serialized JSON includes a "statusType" discriminator
+// (the concrete record's simple class name, e.g. "ActivePoolStatus").
+// This lets clients distinguish between the different status types.
+@JsonTypeInfo(
+    use = JsonTypeInfo.Id.SIMPLE_NAME,
+    include = JsonTypeInfo.As.PROPERTY,
+    property = "statusType",
+)
+private interface PoolStatusMixIn
+
+internal fun createJsonMapper(): JsonMapper = JsonMapper.builder()
+    .addModule(kotlinModule())
+    .addMixIn(PoolStatus::class.java, PoolStatusMixIn::class.java)
+    .build()
 
 fun main(args: Array<String>): Unit = EngineMain.main(args)
 
@@ -45,13 +60,8 @@ fun Application.module() {
         }
     }
 
-    // Jackson ObjectMapper for serializing pool status for SSE, and deserializing requests.
-    val mapper = ObjectMapper().apply {
-        val poolStatusSerModule = SimpleModule("PoolStatus serializer")
-        poolStatusSerModule.addSerializer(PoolStatusSerializer())
-        registerModule(poolStatusSerModule)
-        registerKotlinModule()
-    }
+    // Jackson JsonMapper for serializing pool status for SSE, and deserializing requests.
+    val mapper = createJsonMapper()
     install(SSE)
     install(ContentNegotiation) {
         register(ContentType.Application.Json, JacksonConverter(mapper))

@@ -23,7 +23,7 @@ kotlin {
         implementation(ktorLibs.server.contentNegotiation)
         implementation(ktorLibs.server.sse)
         implementation(ktorLibs.server.auth)
-        implementation(ktorLibs.serialization.jackson)
+        implementation(ktorLibs.serialization.jackson3)
         implementation(libs.logbackClassic)
         implementation(libs.pool)
     }

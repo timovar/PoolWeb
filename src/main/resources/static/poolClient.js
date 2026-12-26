@@ -15,10 +15,10 @@ let SOLAR = "SOLAR"
 let SOLAR_PREF = "SOLAR_PREF"
 let UNHEATED = "UNHEATED"
 
-// pool status type names
-let ACTIVE = "ACTIVE"
-let INACTIVE = "INACTIVE"
-let UNREACHABLE = "UNREACHABLE"
+// pool status type names, correspond to us.bloch.pool.PoolStatus subtype simple names
+let ACTIVE = "ActivePoolStatus"
+let INACTIVE = "InactivePoolStatus"
+let UNREACHABLE = "UnreachablePoolStatus"
 
 // power state names
 let ON = "ON"
@@ -119,7 +119,9 @@ function onPoolUpdate(evt) {
     currentState = poolState
     if (poolState.statusType == UNREACHABLE) {
         setControlDisplay(CTL_STALE);
-        lastFreshDate.textContent = poolState.since;
+        lastFreshDate.textContent = poolState.lastContact != null
+            ? new Date(poolState.lastContact).toLocaleString()
+            : "NEVER";
     } else {
         setControlDisplay(CTL_NORMAL);
         // update feature states on controls
@@ -133,8 +135,8 @@ function onPoolUpdate(evt) {
         if (poolState.statusType == ACTIVE) {
             // update numbers for active states
             waterTempDisplay.textContent = poolState.waterTemp
-            pumpSpeedDisplay.textContent = poolState.pumpSpeed
-            pumpPowerDisplay.textContent = poolState.pumpPower
+            pumpSpeedDisplay.textContent = poolState.pumpStatus.speedInRpm
+            pumpPowerDisplay.textContent = poolState.pumpStatus.powerInWatts
             // any temperature information received while we are pending a temperature send (i.e. user is changing the temperature right now) should be ignored
             let pendingTempSend = Date.now() < targetTempSendTime
             targetTempDisplay.setAttribute("pending", pendingTempSend)
@@ -144,14 +146,14 @@ function onPoolUpdate(evt) {
                 poolButton.setAttribute("active", true)
                 spaButton.setAttribute("active", false)
                 // show current seek temperature
-                if (!pendingTempSend) targetTempDisplay.textContent = poolState.poolSeekTemp
+                if (!pendingTempSend) targetTempDisplay.textContent = poolState.poolSeekTemperature
                 // show current heat status
                 let heatSrc = poolState.poolHeatSource
                 if (heatSrc == UNHEATED) {
                     heatStatusDisplay.textContent = heatSrc
                     heatStatusDisplay.setAttribute("active", false)
                 } else {
-                    let heatOn = poolState.activeFeatures.includes(HEATER)
+                    let heatOn = poolState.heaterOn
                     heatStatusDisplay.setAttribute("active", heatOn)
                     heatStatusDisplay.textContent = heatSrc + " " + (heatOn ? "ON" : "OFF")
                 }
@@ -160,14 +162,14 @@ function onPoolUpdate(evt) {
                 poolButton.setAttribute("active", false)
                 spaButton.setAttribute("active", true)
                 // show current seek temperature
-                if (!pendingTempSend) targetTempDisplay.textContent = poolState.spaSeekTemp
+                if (!pendingTempSend) targetTempDisplay.textContent = poolState.spaSeekTemperature
                 // show current heat status
                 let heatSrc = poolState.spaHeatSource
                 if (heatSrc == UNHEATED) {
                     heatStatusDisplay.setAttribute("active", false)
                     heatStatusDisplay.textContent = heatSrc
                 } else {
-                    let heatOn = poolState.activeFeatures.includes(HEATER)
+                    let heatOn = poolState.heaterOn
                     heatStatusDisplay.setAttribute("active", heatOn)
                     heatStatusDisplay.textContent = heatSrc + " " + (heatOn ? "ON" : "OFF")
                 }
@@ -246,9 +248,9 @@ function adjTemp(adjustment) {
     if (pendingTempUpdate == null) {
         let body = currentState.activeBody
         if (body == POOL) {
-            pendingTempUpdate = { body: body, temp: currentState.poolSeekTemp + adjustment }
+            pendingTempUpdate = { body: body, temp: currentState.poolSeekTemperature + adjustment }
         } else if (body == SPA) {
-            pendingTempUpdate = { body: body, temp: currentState.spaSeekTemp + adjustment }
+            pendingTempUpdate = { body: body, temp: currentState.spaSeekTemperature + adjustment }
         } else {
             console.log("bad active body in adjTemp")
         }
