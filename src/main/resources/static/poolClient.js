@@ -166,14 +166,14 @@ function scheduleReconnect(reconnectDelay, nextDelay) {
 
 /**
  * Fetches feature configuration and opens the `/pool/events` Server-Sent Events stream.
- * Retries with exponential backoff (capped at 512 seconds) if fetching features fails or
+ * Retries with exponential backoff (capped at 64 seconds) if fetching features fails or
  * the event stream closes fatally, and refreshes features after automatic reconnects.
  *
  * @param {number} reconnectDelay - Delay before retrying if this attempt fails, in milliseconds.
  * @returns {Promise<void>}
  */
 async function connectPool(reconnectDelay) {
-    let maxDelay = 512000;
+    let maxDelay = 64000;
     var nextDelay = Math.min(maxDelay, 2 * reconnectDelay);
     try {
         await fetchFeatures()
