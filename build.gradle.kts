@@ -7,6 +7,7 @@ repositories {
 
 plugins {
     kotlin("jvm") version "2.5.0"
+    id("org.jetbrains.dokka") version "2.3.0"
     application
 }
 
