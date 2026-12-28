@@ -7,13 +7,14 @@ import java.nio.file.Path
 /**
  * Configuration required to initialize a PoolWeb server.
  *
- * @property serialPort The serial port used to communicate with the pool controller.
+ * @property serialPort The serial port used to communicate with the pool controller, or `null` to
+ *   auto-detect the sole serial port on the system.
  *   On Linux, this is a path to a serial device (e.g. `/dev/ttyUSB0`).
  *   On Windows, this is a serial port name (e.g. `COM1`).
  * @property auth Authentication configuration for the server.
  */
 data class ServerConfig(
-    val serialPort: String,
+    val serialPort: String? = null,
     val auth: AuthConfig,
 ) {
     /**
@@ -33,9 +34,10 @@ data class ServerConfig(
         /**
          * Creates a [ServerConfig] from properties defined in [config].
          *
-         * - [ServerConfig.serialPort] is loaded from `pool.serialPort` (trimmed).
-         *   With the default configuration, this defaults to `/dev/ttyUSB0` and can be
-         *   overridden via the `POOL_SERIAL_PORT` environment variable.
+         * - [ServerConfig.serialPort] is optionally loaded from `pool.serialPort` (trimmed).
+         *   With the default configuration, this is unset (defaulting to auto-detection of the
+         *   sole serial port on the system) and can be set via the `POOL_SERIAL_PORT`
+         *   environment variable.
          * - [AuthConfig.username] is loaded from `pool.auth.username` (trimmed).
          *   With the default configuration, this defaults to `pool` and can be
          *   overridden via the `POOL_USERNAME` environment variable.
@@ -53,8 +55,6 @@ data class ServerConfig(
         fun from(config: ApplicationConfig): ServerConfig {
             val serialPort = config.propertyOrNull("pool.serialPort")?.getString()?.trim()
                 ?.takeIf { it.isNotEmpty() }
-                ?: error("Missing required configuration: pool.serialPort " +
-                        "(POOL_SERIAL_PORT environment variable in the default config)")
 
             val username = config.propertyOrNull("pool.auth.username")?.getString()?.trim()
                 ?.takeIf { it.isNotEmpty() }

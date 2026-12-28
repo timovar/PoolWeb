@@ -40,7 +40,9 @@ fun Application.module() {
     val config = ServerConfig.from(environment.config)
     log.info("Starting PoolWeb with config: $config")
 
-    val pool = PoolController.open(config.serialPort)
+    val poolBuilder = config.serialPort?.let { PoolController.builder(it) } ?: PoolController.builder()
+    val pool = poolBuilder.build()
+    log.info("Opened pool controller: $pool")
 
     val expectedUsername = config.auth.username.toByteArray(Charsets.UTF_8)
     val expectedPassword = config.auth.password.toByteArray(Charsets.UTF_8)
