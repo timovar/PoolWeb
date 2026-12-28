@@ -4,11 +4,6 @@
 let POOL = "POOL"
 let SPA = "SPA"
 
-// feature names, correspond to us.bloch.pool.Feature values
-let LIGHT = "AUX1"
-let JETS = "AUX3"
-let HEAT_BOOST = "HEAT_BOOST"
-
 // heat sources
 let HEATER = "HEATER"
 let SOLAR = "SOLAR"
@@ -47,10 +42,9 @@ let pumpPowerDisplay = normalControls.getElementById("pumpPower")
 let poolButton = normalControls.getElementById("poolButton")
 let spaButton = normalControls.getElementById("spaButton")
 
-// switches for features
-let lightSwitch = normalControls.getElementById("lightSwitch")
-let jetsSwitch = normalControls.getElementById("jetsSwitch")
-let boostSwitch = normalControls.getElementById("boostSwitch")
+// container for dynamically populated feature controls
+let featureSection = normalControls.getElementById("featureSection")
+let featureList = normalControls.getElementById("featureList")
 
 // <li> elements for pool state information for active and inactive properties
 let inactivePropElems = normalControls.querySelectorAll("[inactiveProperty]")
@@ -74,6 +68,9 @@ let CTL_DISCONNECTED = 2
 var currentControl = CTL_UNINITIALIZED
 // the last state received from the server
 var currentState
+// configured feature controls: [{ feature, activeOnly, item, button }]
+var featureControls = []
+var currentFeaturesJson = null
 // the next time to try reconnecting to the pool events (when disconnected)
 var reconnectTime
 
@@ -81,38 +78,139 @@ var reconnectTime
 var pendingTempUpdate = null
 var targetTempSendTime = 0
 
-// Connect to pool state updates from the server
-function connectPool(reconnectDelay) {
+/**
+ * Rebuilds the dynamic feature toggle buttons from the server-supplied feature list.
+ * No-ops if the feature list is unchanged from the last call; otherwise re-applies the
+ * latest known pool state if one has already been received.
+ *
+ * @param {Array<{feature: string, name: string, activeOnly: boolean}>} features
+ *   Ordered list of configured pool features returned by `/pool/features`.
+ */
+function setFeatures(features) {
+    let json = JSON.stringify(features)
+    if (json === currentFeaturesJson) return
+    currentFeaturesJson = json
+
+    featureList.replaceChildren()
+    featureControls = []
+    for (let f of features) {
+        let li = document.createElement("li")
+        let btn = document.createElement("button")
+        btn.textContent = f.name
+        btn.addEventListener("click", () => toggleFeature(f.feature))
+        li.append(btn)
+        featureList.append(li)
+        featureControls.push({ feature: f.feature, activeOnly: f.activeOnly, item: li, button: btn })
+    }
+    if (currentState != null && currentState.statusType != UNREACHABLE) {
+        updateFeatureControls(currentState)
+    }
+}
+
+/**
+ * Updates each feature button's `active` attribute and visibility to match a reachable
+ * pool status. Hides active-only features while no body is active, and hides the entire
+ * feature section if no features are visible.
+ *
+ * @param {object} poolState - Parsed reachable `PoolStatus` (`ActivePoolStatus` or `InactivePoolStatus`).
+ */
+function updateFeatureControls(poolState) {
+    let isActive = poolState.statusType == ACTIVE
+    let anyVisible = false
+    for (let fc of featureControls) {
+        let visible = isActive || !fc.activeOnly
+        fc.item.style.display = visible ? "" : "none"
+        if (visible) anyVisible = true
+        fc.button.setAttribute("active", poolState.activeFeatures.includes(fc.feature))
+    }
+    featureSection.style.display = anyVisible ? "" : "none"
+}
+
+/**
+ * Fetches the configured pool features from `/pool/features` and updates the feature UI.
+ *
+ * @returns {Promise<void>}
+ * @throws {Error} If the HTTP response status is not OK.
+ */
+async function fetchFeatures() {
+    let response = await fetch("/pool/features")
+    if (!response.ok) {
+        throw new Error(`Failed to fetch features: HTTP ${response.status}`)
+    }
+    setFeatures(await response.json())
+}
+
+/**
+ * Switches to the disconnected view and counts down `reconnectDelay` milliseconds before
+ * retrying the server connection with `nextDelay`.
+ *
+ * @param {number} reconnectDelay - Delay before this reconnection attempt, in milliseconds.
+ * @param {number} nextDelay - Backoff delay to pass to {@link connectPool} on retry, in milliseconds.
+ */
+function scheduleReconnect(reconnectDelay, nextDelay) {
+    console.log("disconnected")
+    reconnectTime = Date.now() + reconnectDelay
+    let remaining = Math.max(0, Math.round((reconnectTime - Date.now()) / 1000))
+    reconnectCountdown.textContent = remaining
+    setControlDisplay(CTL_DISCONNECTED)
+    let countdownTimer = setInterval(() => {
+            let remaining = Math.max(0, Math.round((reconnectTime - Date.now()) / 1000))
+            reconnectCountdown.textContent = remaining
+            if (Date.now() >= reconnectTime) {
+                clearInterval(countdownTimer)
+                connectPool(nextDelay)
+            }
+        },
+        1000)
+}
+
+/**
+ * Fetches feature configuration and opens the `/pool/events` Server-Sent Events stream.
+ * Retries with exponential backoff (capped at 512 seconds) if fetching features fails or
+ * the event stream closes fatally, and refreshes features after automatic reconnects.
+ *
+ * @param {number} reconnectDelay - Delay before retrying if this attempt fails, in milliseconds.
+ * @returns {Promise<void>}
+ */
+async function connectPool(reconnectDelay) {
     let maxDelay = 512000;
     var nextDelay = Math.min(maxDelay, 2 * reconnectDelay);
+    try {
+        await fetchFeatures()
+    } catch (e) {
+        console.error(e)
+        scheduleReconnect(reconnectDelay, nextDelay)
+        return
+    }
+
+    var firstOpen = true
     let poolEvtSrc = new EventSource("/pool/events")
     poolEvtSrc.onopen = function(e) {
         console.log("connected")
         nextDelay = 1000;
+        if (firstOpen) {
+            firstOpen = false
+        } else {
+            fetchFeatures().catch(err => console.error(err))
+        }
     }
     poolEvtSrc.onerror = function(e) {
         // attempt to reconnect on "fatal" errors
         if (this.readyState == this.CLOSED) {
-            console.log("disconnected")
-            reconnectTime = Date.now() + reconnectDelay;
-            let remaining = Math.max(0, Math.round((reconnectTime - Date.now()) / 1000))
-            reconnectCountdown.textContent = remaining;
-            setControlDisplay(CTL_DISCONNECTED);
-            let countdownTimer = setInterval(() => {
-                    let remaining = Math.max(0, Math.round((reconnectTime - Date.now()) / 1000))
-                    reconnectCountdown.textContent = remaining;
-                    if (Date.now() >= reconnectTime) {
-                        clearInterval(countdownTimer)
-                        connectPool(nextDelay);
-                    }
-                },
-                1000);
+            scheduleReconnect(reconnectDelay, nextDelay)
         }
     }
     poolEvtSrc.addEventListener("poolUpdate", onPoolUpdate);
 }
 connectPool(1000);
 
+/**
+ * Handles a `poolUpdate` Server-Sent Event by recording `currentState` and updating the
+ * displayed control set and status readouts. Preserves any in-flight local target
+ * temperature adjustment until `targetTempSendTime` elapses.
+ *
+ * @param {MessageEvent<string>} evt - SSE event whose `data` is a JSON-encoded `PoolStatus`.
+ */
 function onPoolUpdate(evt) {
     console.log(evt.data)
     let poolState = JSON.parse(evt.data)
@@ -124,10 +222,8 @@ function onPoolUpdate(evt) {
             : "NEVER";
     } else {
         setControlDisplay(CTL_NORMAL);
-        // update feature states on controls
-        lightSwitch.setAttribute("active", poolState.activeFeatures.includes(LIGHT))
-        jetsSwitch.setAttribute("active", poolState.activeFeatures.includes(JETS))
-        boostSwitch.setAttribute("active", poolState.activeFeatures.includes(HEAT_BOOST))
+        // update feature states and visibility on controls
+        updateFeatureControls(poolState)
 
         // update numbers
         airTempDisplay.textContent = poolState.airTemp
@@ -199,9 +295,11 @@ function onPoolUpdate(evt) {
 }
 
 
-/* Send a request to the server to change the state of a body.
- * body must be POOL or SPA, 
- * state must be ON or OFF
+/**
+ * Sends a request to turn a body of water on or off.
+ *
+ * @param {string} body - Body identifier (`POOL` or `SPA`).
+ * @param {string} state - Desired power state (`ON` or `OFF`).
  */
 function bodyRequest(body, state) {
     let requestBody = JSON.stringify({ body, state })
@@ -212,20 +310,28 @@ function bodyRequest(body, state) {
 }
 
 
-/* Send a request to the server to change the state of a feature.
- * feature must be LIGHT, JETS, or HEAT_BOOST
- * state must be ON or OFF
+/**
+ * Sends a request to turn a configured pool feature on or off, logging an error if the
+ * server returns a non-OK HTTP status.
+ *
+ * @param {string} feature - Configured `us.bloch.pool.Feature` enum name.
+ * @param {string} state - Desired power state (`ON` or `OFF`).
  */
 function featureRequest(feature, state) {
     let requestBody = JSON.stringify({ feature, state })
     let url = "/pool/feature"
     console.log(requestBody)
     fetch(url, {method: "POST", headers: {'Content-Type': 'Application/JSON'}, body: requestBody})
+        .then(resp => {
+            if (!resp.ok) console.error(`Feature request failed: HTTP ${resp.status}`)
+        })
 }
 
-/* Send a request to the server to change the target temperature of a body.
- * body must be "POOL" or "SPA", 
- * temp must be an integer, representing a temperature in °F
+/**
+ * Sends a request to set a body's target (seek) temperature.
+ *
+ * @param {string} body - Body identifier (`POOL` or `SPA`).
+ * @param {number} targetTemp - Desired target temperature in °F (integer).
  */
 function seekRequest(body, targetTemp) {
     let requestBody = JSON.stringify({ body, targetTemp })
@@ -233,17 +339,33 @@ function seekRequest(body, targetTemp) {
     fetch(url, {method: "POST", headers: {'Content-Type': 'Application/JSON'}, body: requestBody})
 }
 
-// toggle the power state for bodies and features, respectively
+/**
+ * Toggles the power state of a body of water based on `currentState`.
+ *
+ * @param {string} body - Body identifier (`POOL` or `SPA`).
+ */
 function toggleBody(body) {
     let requestedState = (currentState.statusType == ACTIVE && currentState.activeBody == body) ? OFF : ON
     bodyRequest(body, requestedState)
 }
+
+/**
+ * Toggles the power state of a pool feature based on `currentState`.
+ *
+ * @param {string} feature - Configured `us.bloch.pool.Feature` enum name.
+ */
 function toggleFeature(feature) {
     let requestedState = currentState.activeFeatures.includes(feature) ? OFF : ON
     featureRequest(feature, requestedState)
 }
 
-// adjust the seek temperature relative to its current value
+/**
+ * Adjusts the currently active body's target temperature by a relative offset. Updates
+ * the displayed target temperature immediately as pending and debounces rapid clicks,
+ * sending a single {@link seekRequest} 500 ms after the last adjustment.
+ *
+ * @param {number} adjustment - Temperature delta in °F (e.g., `1` or `-1`).
+ */
 function adjTemp(adjustment) {
     if (pendingTempUpdate == null) {
         let body = currentState.activeBody
@@ -269,7 +391,13 @@ function adjTemp(adjustment) {
     targetTempSendTime = Date.now() + 500
 }
 
-// sets which controls are displayed, modifying the DOM if only if necessary
+/**
+ * Displays the specified control set inside `#controls`, modifying the DOM only when the
+ * active control set changes. Moves displaced control nodes back into their
+ * `DocumentFragment` for reuse (or discards the initial loading placeholder).
+ *
+ * @param {number} control - Control set constant (`CTL_NORMAL`, `CTL_STALE`, or `CTL_DISCONNECTED`).
+ */
 function setControlDisplay(control) {
     let ctlArray = [normalControls, staleControls, disconnectedControls]
     if (currentControl != control) {

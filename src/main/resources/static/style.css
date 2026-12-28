@@ -30,12 +30,13 @@ html {
 }
 
 /* The body selection and the accessory controls both use this style.
- * Use flexible boxes to put all the control buttons nicely on one line */
+ * Use wrapping flexible boxes so buttons share space evenly, up to 3 per row */
 .toggleControls ul {
     display: flex;
+    flex-wrap: wrap;
 }
 .toggleControls li {
-    flex: 1 /* buttons share space evenly */
+    flex: 1 0 26%; /* buttons share space evenly, at most 3 per row */
 }
 
 .bodyControls ul {
@@ -91,6 +92,9 @@ button {
 /* Body and feature control buttons.
  * Colored in when the feature is on, gray when it's off
  */
+.toggleControls button {
+    height: 100%;
+}
 .toggleControls button[active=true] {
     background-color: limegreen
 }

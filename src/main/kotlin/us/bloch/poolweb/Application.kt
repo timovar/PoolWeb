@@ -41,8 +41,18 @@ fun Application.module() {
     log.info("Starting PoolWeb with config: $config")
 
     val poolBuilder = config.serialPort?.let { PoolController.builder(it) } ?: PoolController.builder()
-    val pool = poolBuilder.build()
+    val pool = poolBuilder.apply {
+        for (f in config.features) {
+            if (f.activeOnly) activeOnlyFeature(f.feature, f.name)
+            else feature(f.feature, f.name)
+        }
+    }.build()
     log.info("Opened pool controller: $pool")
+
+    val activeOnlyFeatures = pool.activeOnlyFeatures()
+    val features = pool.features().map { [feature, name] ->
+        FeatureConfig(feature = feature, name = name, activeOnly = feature in activeOnlyFeatures)
+    }
 
     val expectedUsername = config.auth.username.toByteArray(Charsets.UTF_8)
     val expectedPassword = config.auth.password.toByteArray(Charsets.UTF_8)
@@ -87,6 +97,11 @@ fun Application.module() {
         authenticate("basic") {
             // pool control and monitoring routes
             route("/pool") {
+                // configured features supported by this pool
+                get("features") {
+                    call.respond(features)
+                }
+
                 // SSE for pool status updates
                 sse("events", serialize = { _, it -> mapper.writeValueAsString(it)}) {
                     evtChannel.collect { status ->
@@ -107,7 +122,16 @@ fun Application.module() {
                     val request = call.receive<FeatureRequest>()
                     log.info("feature request: $request")
                     val (feature, state) = request
-                    pool.setFeatureState(feature, state)
+                    try {
+                        pool.setFeatureState(feature, state)
+                    } catch (e: IllegalArgumentException) {
+                        log.warn("Rejecting invalid feature request $request: ${e.message}")
+                        call.respond(
+                            HttpStatusCode.BadRequest,
+                            mapOf("error" to (e.message ?: "Invalid feature request")),
+                        )
+                        return@post
+                    }
                     call.respond(mapOf("OK" to true))
                 }
 

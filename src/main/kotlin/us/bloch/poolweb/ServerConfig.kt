@@ -1,8 +1,10 @@
 package us.bloch.poolweb
 
 import io.ktor.server.config.*
+import us.bloch.pool.Feature
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.Locale
 
 /**
  * Configuration required to initialize a PoolWeb server.
@@ -12,10 +14,13 @@ import java.nio.file.Path
  *   On Linux, this is a path to a serial device (e.g. `/dev/ttyUSB0`).
  *   On Windows, this is a serial port name (e.g. `COM1`).
  * @property auth Authentication configuration for the server.
+ * @property features Supported pool features in configuration order, or empty to use
+ *   [us.bloch.pool.PoolController]'s default feature set.
  */
 data class ServerConfig(
     val serialPort: String? = null,
     val auth: AuthConfig,
+    val features: List<FeatureConfig> = emptyList(),
 ) {
     /**
      * Authentication configuration for a PoolWeb server.
@@ -46,10 +51,18 @@ data class ServerConfig(
          *   (with trailing `\r` and `\n` characters stripped). Only one of these properties
          *   may be defined at once. With the default configuration, neither has a default;
          *   they can be set via `POOL_PASSWORD` or `POOL_PASSWORD_FILE` respectively.
+         * - [ServerConfig.features] is optionally loaded from `pool.features`, a non-empty list
+         *   of objects with required `feature` (a [Feature] enum name, case-insensitive) and
+         *   `name` (non-blank, trimmed), plus optional boolean `activeOnly` (default `false`).
+         *   If `pool.features` is omitted, [ServerConfig.features] is empty and
+         *   [us.bloch.pool.PoolController]'s default feature set is used. An explicitly empty
+         *   `pool.features` list is rejected.
          *
          * @throws IllegalStateException if a required property is missing or empty/blank,
-         *   if both `pool.auth.password` and `pool.auth.passwordFile` are set, or if the
-         *   configured password file does not exist, is not a regular file, or is empty.
+         *   if both `pool.auth.password` and `pool.auth.passwordFile` are set, if the
+         *   configured password file does not exist, is not a regular file, or is empty,
+         *   or if `pool.features` is explicitly empty or contains invalid/duplicate entries.
+         * @throws ApplicationConfigurationException if `pool.features` is not a list of objects.
          * @throws java.io.IOException if the configured password file cannot be read.
          */
         fun from(config: ApplicationConfig): ServerConfig {
@@ -58,14 +71,58 @@ data class ServerConfig(
 
             val username = config.propertyOrNull("pool.auth.username")?.getString()?.trim()
                 ?.takeIf { it.isNotEmpty() }
-                ?: error("Missing required configuration: pool.auth.username " +
-                        "(POOL_USERNAME environment variable in the default config)")
+                ?: error(
+                    "Missing required configuration: pool.auth.username " +
+                            "(POOL_USERNAME environment variable in the default config)"
+                )
 
             val password = resolvePassword(config)
+            val features = resolveFeatures(config)
             return ServerConfig(
                 serialPort = serialPort,
                 auth = AuthConfig(username = username, password = password),
+                features = features,
             )
+        }
+
+        /** Loads the configured feature list from [config] according to the rules documented on [from]. */
+        private fun resolveFeatures(config: ApplicationConfig): List<FeatureConfig> {
+            if (config.propertyOrNull("pool.features") == null) return emptyList()
+
+            val entries = config.configList("pool.features")
+            if (entries.isEmpty()) {
+                error("Invalid configuration: pool.features must not be empty; omit pool.features to use defaults")
+            }
+
+            val seen = mutableSetOf<Feature>()
+            return entries.mapIndexed { index, entry ->
+                val rawFeature = entry.propertyOrNull("feature")?.getString()?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: error("Missing required configuration: pool.features[$index].feature")
+                val feature = runCatching { Feature.valueOf(rawFeature.uppercase(Locale.ROOT)) }
+                    .getOrElse {
+                        error(
+                            "Unknown feature in pool.features[$index].feature: '$rawFeature' " +
+                                    "(valid features: ${Feature.entries.joinToString()})"
+                        )
+                    }
+                if (!seen.add(feature)) {
+                    error("Duplicate feature in configuration - pool.features[$index]: $feature")
+                }
+
+                val name = entry.propertyOrNull("name")?.getString()?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: error("Missing required configuration: pool.features[$index].name")
+
+                val activeOnly = entry.propertyOrNull("activeOnly")?.getString()?.trim()
+                    ?.let { raw ->
+                        raw.lowercase(Locale.ROOT).toBooleanStrictOrNull()
+                            ?: error("Invalid boolean in pool.features[$index].activeOnly: '$raw'")
+                    }
+                    ?: false
+
+                FeatureConfig(feature = feature, name = name, activeOnly = activeOnly)
+            }
         }
 
         /** Loads the password from [config] according to the rules documented on [from]. */
