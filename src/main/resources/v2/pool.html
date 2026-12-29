@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Pool Remote</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="app-shell" aria-label="Pool Remote">
+    <!-- Loading State -->
+    <section id="loadingView" class="state-card">
+      <div class="state-spinner" aria-hidden="true"></div>
+      <h1 class="state-title">Pool Remote</h1>
+      <p class="state-text">Connecting to pool controller…</p>
+    </section>
+
+    <!-- Main Normal Controls -->
+    <div id="normalView" class="controls-stack hidden">
+      <!-- Compact Header Bar -->
+      <header class="app-header">
+        <div class="app-title-group">
+          <h1 class="app-title">Pool Remote</h1>
+          <span id="airTempBadge" class="air-temp">Air --°</span>
+        </div>
+        <div id="heaterBadge" class="status-badge neutral" role="status">
+          <span class="status-dot"></span>
+          <span id="heaterBadgeText">Off</span>
+        </div>
+      </header>
+
+      <!-- Transient Controller Conditions / Fault Banner (hidden under normal operation) -->
+      <div id="conditionBanner" class="condition-banner hidden" role="alert"></div>
+
+      <!-- Body Selector (above temperature & body-dependent controls) -->
+      <section class="body-grid" aria-label="Active Body">
+        <button id="poolButton" class="toggle-btn body-btn" type="button" aria-pressed="false">
+          <svg class="toggle-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M2 15c2 0 2-2 4-2s2 2 4 2 2-2 4-2 2 2 4 2 2-2 4-2"/>
+            <path d="M2 19c2 0 2-2 4-2s2 2 4 2 2-2 4-2 2 2 4 2 2-2 4-2"/>
+            <path d="M6 11V5a2 2 0 0 1 2-2"/>
+            <path d="M14 11V5a2 2 0 0 1 2-2"/>
+            <path d="M6 7h8"/>
+          </svg>
+          <span class="toggle-label">Pool</span>
+        </button>
+        <button id="spaButton" class="toggle-btn body-btn" type="button" aria-pressed="false">
+          <svg class="toggle-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 14h16v3a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4v-3Z"/>
+            <path d="M8 10c0-1.5 1-2 1-3.5S8 4.5 8 3"/>
+            <path d="M12 10c0-1.5 1-2 1-3.5S12 4.5 12 3"/>
+            <path d="M16 10c0-1.5 1-2 1-3.5S16 4.5 16 3"/>
+          </svg>
+          <span class="toggle-label">Spa</span>
+        </button>
+      </section>
+
+      <!-- Active Thermostat Card -->
+      <section id="thermostatCard" class="thermostat-card hidden" aria-label="Water Temperature Control">
+        <!--
+          SVG Speedometer Arc:
+          ViewBox 0 0 336 144
+          Center: (168, 132), Radius: 112
+          Sweep: 130° (from 205° on the left to 335° on the right)
+        -->
+        <svg class="gauge-svg" viewBox="0 0 336 144" aria-hidden="true">
+          <path id="arcTrack" class="arc-track"/>
+          <path id="arcZone" class="arc-zone"/>
+          <path id="arcFill" class="arc-fill"/>
+          <circle id="arcTargetMarker" class="arc-target-marker" r="6" cx="0" cy="0"/>
+          <text x="55" y="100" class="arc-scale-label" text-anchor="middle">30°</text>
+          <text x="281" y="100" class="arc-scale-label" text-anchor="middle">110°</text>
+        </svg>
+
+        <!-- Digital Readouts Under the Curve -->
+        <div class="readout-cluster">
+          <div class="current-temp-row" aria-label="Current water temperature">
+            <span id="waterTempVal" class="current-temp-val">--</span>
+            <span class="current-temp-deg">°</span>
+          </div>
+
+          <div class="seek-row">
+            <div id="seekPill" class="seek-pill" role="slider" tabindex="0"
+                 aria-label="Target temperature (drag to adjust, click to type)"
+                 aria-valuemin="40" aria-valuemax="104" aria-valuenow="80">
+              <span class="drag-chevrons" aria-hidden="true">‹</span>
+              <span class="seek-prefix">Set</span>
+              <span id="seekTempVal" class="seek-value">--°</span>
+              <input id="seekInput" class="seek-input hidden" type="text"
+                     inputmode="numeric" pattern="[0-9]*" maxlength="3"
+                     autocomplete="off" aria-label="Enter target temperature">
+              <span class="sync-spinner" aria-hidden="true"></span>
+              <span class="drag-chevrons" aria-hidden="true">›</span>
+            </div>
+          </div>
+
+          <div id="etaLine" class="eta-line hidden"></div>
+        </div>
+
+        <!-- Press-and-Drag Pop-Out Magnifier Strip -->
+        <div id="magnifierPopover" class="magnifier-popover" aria-hidden="true">
+          <div class="magnifier-reticle"></div>
+          <div id="magnifierTrack" class="magnifier-track"></div>
+        </div>
+      </section>
+
+      <!-- Inactive Standby Card (shown when neither Pool nor Spa is active) -->
+      <section id="inactiveCard" class="inactive-card hidden" aria-label="System Standby">
+        <div class="inactive-primary">Circulation Off</div>
+        <div id="inactiveSetpoints" class="inactive-secondary"></div>
+      </section>
+
+      <!-- Dynamic Feature Toggle Grid -->
+      <section id="featureSection" class="feature-section hidden" aria-label="Pool Features">
+        <div id="featureGrid" class="feature-grid"></div>
+      </section>
+
+      <!-- Compact Pump Telemetry Strip -->
+      <section id="pumpCard" class="telemetry-card hidden" aria-label="Pump Status">
+        <div class="telemetry-left">
+          <svg class="telemetry-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"/>
+            <path d="M12 12 16.5 7.5"/>
+            <circle cx="12" cy="12" r="2"/>
+          </svg>
+          <span class="telemetry-title">Pump</span>
+        </div>
+        <div class="telemetry-metrics">
+          <span id="pumpSpeed" class="metric-val">-- RPM</span>
+          <span class="metric-sep" aria-hidden="true">·</span>
+          <span id="pumpPower" class="metric-val">-- W</span>
+          <span id="pumpFault" class="fault-pill hidden"></span>
+        </div>
+      </section>
+    </div>
+
+    <!-- Unreachable Controller View -->
+    <section id="staleView" class="state-card hidden" role="alert">
+      <h1 class="state-title">Controller Unreachable</h1>
+      <p class="state-text">
+        Lost connection to pool controller since <strong id="lastFreshDate">NEVER</strong>.
+      </p>
+    </section>
+
+    <!-- Disconnected from Server View -->
+    <section id="disconnectedView" class="state-card hidden" role="alert">
+      <h1 class="state-title">Server Disconnected</h1>
+      <p class="state-text">
+        Lost connection to server. Retrying in <strong id="reconnectCountdown">1</strong>s.
+      </p>
+      <button id="reconnectButton" class="retry-btn" type="button">Retry Now</button>
+    </section>
+
+    <!-- Non-blocking Inline Toast -->
+    <div id="appToast" class="app-toast" role="status" aria-live="polite"></div>
+  </main>
+
+  <script src="poolClient.js"></script>
+</body>
+</html>

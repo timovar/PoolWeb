@@ -145,5 +145,7 @@ fun Application.module() {
         }
         get("/") { call.respondRedirect("/static/pool.html") }
         staticResources("/static", "static")
+        get("/v2") { call.respondRedirect("/v2/pool.html") }
+        staticResources("/v2", "v2", index = "pool.html")
     }
 }
