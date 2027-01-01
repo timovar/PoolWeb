@@ -88,13 +88,15 @@ export function initGaugeTrack(elements: GaugeElements): void {
 }
 
 /**
- * Updates the speedometer gauge for the active body: target-zone band, current water-temperature
- * fill (amber while heating, teal otherwise), and target-setpoint marker dot.
+ * Updates the speedometer gauge for the active body: target-zone band (hidden when unheated),
+ * current water-temperature fill (amber while heating, teal otherwise), and target-setpoint
+ * marker dot (hidden when unheated or `seekTemp` is `null`).
  * @param elements - SVG gauge element references.
  * @param body - Active body used to select the highlighted target-zone band.
  * @param waterTemp - Current water temperature in °F (clamped to a minimum `0.5°` arc sweep).
  * @param seekTemp - Displayed target temperature in °F, or `null` to hide the target marker.
  * @param heaterOn - Whether the heater is actively running (controls fill color).
+ * @param heated - Whether the active body has a heater configured (hides setpoint band & marker if `false`).
  */
 export function renderGauge(
   elements: GaugeElements,
@@ -102,18 +104,24 @@ export function renderGauge(
   waterTemp: number,
   seekTemp: number | null,
   heaterOn: boolean,
+  heated = true,
 ): void {
-  const zone = BODY_TEMP_RANGES[body];
-  elements.arcZone.setAttribute(
-    "d",
-    describeArc(ARC_CX, ARC_CY, ARC_R, tempToAngle(zone.min), tempToAngle(zone.max)),
-  );
+  if (heated) {
+    const zone = BODY_TEMP_RANGES[body];
+    elements.arcZone.setAttribute(
+      "d",
+      describeArc(ARC_CX, ARC_CY, ARC_R, tempToAngle(zone.min), tempToAngle(zone.max)),
+    );
+    elements.arcZone.classList.remove("hidden");
+  } else {
+    elements.arcZone.classList.add("hidden");
+  }
 
   const fillEnd = Math.max(ARC_START_DEG + 0.5, tempToAngle(waterTemp));
   elements.arcFill.setAttribute("d", describeArc(ARC_CX, ARC_CY, ARC_R, ARC_START_DEG, fillEnd));
-  elements.arcFill.style.stroke = heaterOn ? "var(--heat-color)" : "var(--cool-color)";
+  elements.arcFill.style.stroke = heated && heaterOn ? "var(--heat-color)" : "var(--cool-color)";
 
-  if (seekTemp !== null) {
+  if (heated && seekTemp !== null) {
     const markerPos = polarToCartesian(ARC_CX, ARC_CY, ARC_R, tempToAngle(seekTemp));
     elements.arcTargetMarker.setAttribute("cx", markerPos.x.toFixed(2));
     elements.arcTargetMarker.setAttribute("cy", markerPos.y.toFixed(2));

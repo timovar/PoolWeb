@@ -16,11 +16,14 @@ import java.util.Locale
  * @property auth Authentication configuration for the server.
  * @property features Supported pool features in configuration order, or empty to use
  *   [us.bloch.pool.PoolController]'s default feature set.
+ * @property stateFile Path to the JSON file storing durable server state (temperature presets
+ *   and learned thermal profiles). Defaults to `~/.poolweb/state.json`.
  */
 data class ServerConfig(
     val serialPort: String? = null,
     val auth: AuthConfig,
     val features: List<FeatureConfig> = emptyList(),
+    val stateFile: Path = defaultStateFile(),
 ) {
     /**
      * Authentication configuration for a PoolWeb server.
@@ -36,6 +39,9 @@ data class ServerConfig(
     }
 
     companion object {
+        /** Returns the default JSON state file path (`~/.poolweb/state.json`). */
+        fun defaultStateFile(): Path = Path.of(System.getProperty("user.home"), ".poolweb", "state.json")
+
         /**
          * Creates a [ServerConfig] from properties defined in [config].
          *
@@ -57,6 +63,8 @@ data class ServerConfig(
          *   If `pool.features` is omitted, [ServerConfig.features] is empty and
          *   [us.bloch.pool.PoolController]'s default feature set is used. An explicitly empty
          *   `pool.features` list is rejected.
+         * - [ServerConfig.stateFile] is optionally loaded from `pool.stateFile` (trimmed),
+         *   defaulting to `~/.poolweb/state.json` (and configurable via `POOL_STATE_FILE`).
          *
          * @throws IllegalStateException if a required property is missing or empty/blank,
          *   if both `pool.auth.password` and `pool.auth.passwordFile` are set, if the
@@ -78,10 +86,15 @@ data class ServerConfig(
 
             val password = resolvePassword(config)
             val features = resolveFeatures(config)
+            val stateFile = config.propertyOrNull("pool.stateFile")?.getString()?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { Path.of(it) }
+                ?: defaultStateFile()
             return ServerConfig(
                 serialPort = serialPort,
                 auth = AuthConfig(username = username, password = password),
                 features = features,
+                stateFile = stateFile,
             )
         }
 

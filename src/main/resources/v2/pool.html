@@ -72,6 +72,16 @@
           <text x="281" y="100" class="arc-scale-label" text-anchor="middle">110°</text>
         </svg>
 
+        <!-- Upper-Left & Upper-Right Car-Radio Preset Buttons (shown when body is heated) -->
+        <button id="presetBtn0" class="preset-btn left hidden" type="button" aria-label="Preset 1">
+          <div class="preset-hold-fill" aria-hidden="true"></div>
+          <span class="preset-val">--°</span>
+        </button>
+        <button id="presetBtn1" class="preset-btn right hidden" type="button" aria-label="Preset 2">
+          <div class="preset-hold-fill" aria-hidden="true"></div>
+          <span class="preset-val">--°</span>
+        </button>
+
         <!-- Digital Readouts Under the Curve -->
         <div class="readout-cluster">
           <div class="current-temp-row" aria-label="Current water temperature">
@@ -79,7 +89,7 @@
             <span class="current-temp-deg">°</span>
           </div>
 
-          <div class="seek-row">
+          <div id="seekRow" class="seek-row">
             <div id="seekPill" class="seek-pill" role="slider" tabindex="0"
                  aria-label="Target temperature (drag to adjust, click to type)"
                  aria-valuemin="40" aria-valuemax="104" aria-valuenow="80">

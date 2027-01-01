@@ -140,9 +140,24 @@ export interface FeatureRequest {
   readonly state: PowerState;
 }
 
+/** Zero-based index of one of the two car-radio temperature preset buttons (`0` = left, `1` = right). */
+export type PresetSlot = 0 | 1;
+
+/** Persisted pair of temperature presets (°F) for each body of water. */
+export type PresetMap = Readonly<Record<Body, readonly [number, number]>>;
+
 /** Request body for `POST /pool/seekTemp`. */
 export interface SeekTempRequest {
   readonly body: Body;
   /** Desired integer target temperature in °F. */
+  readonly targetTemp: number;
+}
+
+/** Request body for `POST /pool/preset`. */
+export interface PresetRequest {
+  readonly body: Body;
+  /** Zero-based preset slot to overwrite (`0` = left button, `1` = right button). */
+  readonly slot: PresetSlot;
+  /** Desired integer preset temperature in °F. */
   readonly targetTemp: number;
 }

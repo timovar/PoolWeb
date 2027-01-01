@@ -328,6 +328,101 @@ body {
   font-family: var(--font-sans);
 }
 
+/* Upper-Left & Upper-Right Car-Radio Preset Buttons (temperature only) */
+.preset-btn {
+  position: absolute;
+  top: 12px;
+  min-width: 56px;
+  height: 44px;
+  padding: 0 10px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1.5px solid var(--border-strong);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  overflow: hidden;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  transition:
+    transform 0.1s ease,
+    border-color 0.2s ease,
+    background-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.preset-btn.left {
+  left: 12px;
+}
+
+.preset-btn.right {
+  right: 12px;
+}
+
+.preset-btn:active {
+  transform: scale(0.95);
+}
+
+.preset-btn:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .preset-btn:not(.active):not(.heating-active):hover {
+    background: rgba(30, 41, 59, 0.92);
+    border-color: var(--accent-blue);
+  }
+}
+
+.preset-btn.active {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: var(--accent-blue);
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.4), 0 4px 14px rgba(56, 189, 248, 0.24);
+  color: #ffffff;
+}
+
+.preset-btn.heating-active {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: var(--heat-color);
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.4), 0 4px 14px rgba(245, 158, 11, 0.24);
+  color: #ffffff;
+}
+
+.preset-val {
+  line-height: 1;
+  position: relative;
+  z-index: 2;
+}
+
+/* Smooth long-press fill sweep when reprogramming a preset */
+.preset-hold-fill {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  top: 0;
+  width: 0%;
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.3), rgba(56, 189, 248, 0.56));
+  z-index: 1;
+  pointer-events: none;
+}
+
+.preset-btn.saved-flash {
+  animation: saved-pulse 0.45s ease;
+}
+
+@keyframes saved-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.75); border-color: #34d399; }
+  100% { box-shadow: 0 0 0 10px rgba(52, 211, 153, 0); border-color: #34d399; }
+}
+
 /* Digital Readout Cluster Under the Curve */
 .readout-cluster {
   position: absolute;
@@ -338,6 +433,15 @@ body {
   flex-direction: column;
   align-items: center;
   width: 220px;
+}
+
+/* When the active body is unheated, center the temperature readout cleanly under the arc */
+.thermostat-card.unheated .readout-cluster {
+  bottom: 28px;
+}
+
+.thermostat-card.unheated .current-temp-row {
+  margin-bottom: 0;
 }
 
 .current-temp-row {

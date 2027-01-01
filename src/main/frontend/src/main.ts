@@ -3,9 +3,10 @@
  * seek-temperature synchronization, and the live SSE connection.
  */
 
-import { PoolConnection, setBodyState, setFeatureState, setSeekTemp } from "./api";
+import { PoolConnection, setBodyState, setFeatureState, setPreset, setSeekTemp } from "./api";
 import { initGaugeTrack, renderGauge } from "./gauge";
 import { createFeatureIconSvg } from "./icons";
+import { setupPresetControls } from "./presets";
 import type {
   ActivePoolStatus,
   Body,
@@ -14,6 +15,8 @@ import type {
   HeatSource,
   InactivePoolStatus,
   PoolStatus,
+  PresetMap,
+  PresetSlot,
   PumpStatus,
   ReachablePoolStatus,
   SystemCondition,
@@ -80,7 +83,10 @@ const el = {
   arcZone: requireElement<SVGPathElement>("arcZone"),
   arcFill: requireElement<SVGPathElement>("arcFill"),
   arcTargetMarker: requireElement<SVGCircleElement>("arcTargetMarker"),
+  presetBtn0: requireElement<HTMLButtonElement>("presetBtn0"),
+  presetBtn1: requireElement<HTMLButtonElement>("presetBtn1"),
   waterTempVal: requireElement<HTMLElement>("waterTempVal"),
+  seekRow: requireElement<HTMLElement>("seekRow"),
   seekPill: requireElement<HTMLElement>("seekPill"),
   seekTempVal: requireElement<HTMLElement>("seekTempVal"),
   seekInput: requireElement<HTMLInputElement>("seekInput"),
@@ -107,6 +113,12 @@ const el = {
 
 /** Most recent `PoolStatus` received over SSE, or `null` before the first update arrives. */
 let currentState: PoolStatus | null = null;
+/** Current per-body temperature presets (°F), updated optimistically on save and synced via SSE. */
+let currentPresets: PresetMap | null = null;
+/** Last preset map confirmed by the server over SSE, used to revert if a save request fails. */
+let confirmedPresets: PresetMap | null = null;
+/** Monotonic counter incremented on each preset save/sync to prevent stale failures from reverting newer saves. */
+let presetGeneration = 0;
 /** Rendered dynamic feature buttons in server-configured display order. */
 let featureControls: FeatureControl[] = [];
 /** JSON snapshot of the last rendered feature list, used to skip redundant DOM rebuilds. */
@@ -177,6 +189,17 @@ function formatEta(estimatedSetpointTime: string | number | null): string | null
     : new Date(estimatedSetpointTime);
   if (Number.isNaN(date.getTime())) return null;
   return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+/** Returns the active body's configured heat source. */
+function getActiveHeatSource(status: ActivePoolStatus): HeatSource {
+  return status.activeBody === "POOL" ? status.poolHeatSource : status.spaHeatSource;
+}
+
+/** Returns the active body if it has a heater configured (non-`UNHEATED`), or `null` otherwise. */
+function getActiveHeatedBody(status: PoolStatus | null): Body | null {
+  if (status === null || status.statusType !== "ActivePoolStatus") return null;
+  return getActiveHeatSource(status) === "UNHEATED" ? null : status.activeBody;
 }
 
 /** Returns the active body's server-reported seek temperature (°F), or `null` if inactive/unreachable. */
@@ -286,30 +309,36 @@ function renderBodyButtons(activeBody: Body | null): void {
   el.spaButton.setAttribute("aria-pressed", String(spaOn));
 }
 
-/** Clears any pending optimistic seek edit once confirmed by the server or invalidated by a body change. */
+/** Clears any pending optimistic seek edit once confirmed by the server or invalidated by a body/heat change. */
 function reconcilePendingSeek(status: ReachablePoolStatus): void {
   if (pendingSeek === null) return;
   if (
-    status.statusType !== "ActivePoolStatus"
-    || pendingSeek.body !== status.activeBody
+    getActiveHeatedBody(status) !== pendingSeek.body
     || getServerSeekTemp(status) === pendingSeek.temp
   ) {
     clearPendingSeek();
   }
 }
 
-/** Renders the header heat badge, speedometer gauge, water/seek readouts, and ETA for an active body. */
+/**
+ * Renders the header heat badge, speedometer gauge, water/seek readouts, preset buttons, and ETA
+ * for an active body. When the active body is `UNHEATED`, hides seek controls and preset buttons.
+ */
 function renderActiveThermostat(status: ActivePoolStatus): void {
   el.thermostatCard.classList.remove("hidden");
   el.inactiveCard.classList.add("hidden");
 
-  const heatSrc = status.activeBody === "POOL" ? status.poolHeatSource : status.spaHeatSource;
+  const heatSrc = getActiveHeatSource(status);
+  const heated = heatSrc !== "UNHEATED";
   const badge = formatHeatBadge(heatSrc, status.heaterOn);
   el.heaterBadge.className = `status-badge ${badge.cls}`;
   el.heaterBadgeText.textContent = badge.text;
 
-  const displayedSeek = getDisplayedSeekTemp();
-  renderGauge(el, status.activeBody, status.waterTemp, displayedSeek, status.heaterOn);
+  el.thermostatCard.classList.toggle("unheated", !heated);
+  el.seekRow.classList.toggle("hidden", !heated);
+
+  const displayedSeek = heated ? getDisplayedSeekTemp() : null;
+  renderGauge(el, status.activeBody, status.waterTemp, displayedSeek, status.heaterOn, heated);
   el.waterTempVal.textContent = String(status.waterTemp);
 
   if (displayedSeek !== null) {
@@ -317,10 +346,12 @@ function renderActiveThermostat(status: ActivePoolStatus): void {
     el.seekPill.setAttribute("aria-valuenow", String(displayedSeek));
   }
 
-  const isSyncing = pendingSeek !== null && dragPreviewTemp === null;
+  const isSyncing = heated && pendingSeek !== null && dragPreviewTemp === null;
   el.seekPill.classList.toggle("syncing", isSyncing);
 
-  const eta = status.heaterOn ? formatEta(status.estimatedSetpointTime) : null;
+  presetControls.render(status.activeBody, currentPresets, displayedSeek, status.heaterOn, heated);
+
+  const eta = heated && status.heaterOn ? formatEta(status.estimatedSetpointTime) : null;
   if (eta !== null && displayedSeek !== null) {
     el.etaLine.textContent = `Est. ${displayedSeek}° at ${eta}`;
     el.etaLine.classList.remove("hidden");
@@ -329,7 +360,7 @@ function renderActiveThermostat(status: ActivePoolStatus): void {
   }
 }
 
-/** Renders the standby card and saved setpoints when neither body is circulating. */
+/** Renders the standby card and saved setpoints (for heated bodies only) when neither body is circulating. */
 function renderInactiveStandby(status: InactivePoolStatus): void {
   el.thermostatCard.classList.add("hidden");
   el.inactiveCard.classList.remove("hidden");
@@ -337,8 +368,12 @@ function renderInactiveStandby(status: InactivePoolStatus): void {
   el.heaterBadge.className = "status-badge neutral";
   el.heaterBadgeText.textContent = "Off";
 
-  el.inactiveSetpoints.textContent =
-    `Pool set ${status.poolSeekTemperature}° · Spa set ${status.spaSeekTemperature}°`;
+  const parts: string[] = [];
+  if (status.poolHeatSource !== "UNHEATED") parts.push(`Pool set ${status.poolSeekTemperature}°`);
+  if (status.spaHeatSource !== "UNHEATED") parts.push(`Spa set ${status.spaSeekTemperature}°`);
+  el.inactiveSetpoints.textContent = parts.length > 0
+    ? parts.join(" · ")
+    : "Tap Pool or Spa above to circulate";
 }
 
 /** Renders the pump telemetry bar when a body is active or the pump is running/faulted while idle. */
@@ -421,11 +456,11 @@ function toggleFeature(feature: Feature): void {
 /**
  * Applies an optimistic seek-temperature update with a fallback timeout and sends a single
  * `/pool/seekTemp` request, reverting only if this request is still the active pending edit.
- * @param body - Active body captured when the edit started; ignored if no longer active.
+ * @param body - Active heated body captured when the edit started; ignored if no longer active/heated.
  * @param newTemp - Desired integer setpoint in °F.
  */
 function commitSeekTemp(body: Body, newTemp: number): void {
-  if (currentState === null || currentState.statusType !== "ActivePoolStatus" || currentState.activeBody !== body) {
+  if (getActiveHeatedBody(currentState) !== body) {
     return;
   }
   if (newTemp === getServerSeekTemp(currentState) && pendingSeek === null) return;
@@ -453,11 +488,37 @@ function commitSeekTemp(body: Body, newTemp: number): void {
   });
 }
 
+/**
+ * Optimistically updates preset `slot` for `body` to `targetTemp` (°F) and persists it via
+ * `/pool/preset`, reverting to the last server-confirmed presets if the request fails.
+ * @param body - Active heated body captured when the long-press began.
+ * @param slot - Zero-based preset slot (`0` = left, `1` = right).
+ * @param targetTemp - Integer preset temperature in °F.
+ */
+function savePreset(body: Body, slot: PresetSlot, targetTemp: number): void {
+  if (currentPresets === null || getActiveHeatedBody(currentState) !== body) return;
+
+  const gen = ++presetGeneration;
+  const slots = currentPresets[body];
+  const updatedPair: readonly [number, number] = slot === 0 ? [targetTemp, slots[1]] : [slots[0], targetTemp];
+  currentPresets = { ...currentPresets, [body]: updatedPair };
+  renderStatus();
+  showToast(`Saved ${targetTemp}°`);
+
+  setPreset(body, slot, targetTemp).catch((err) => {
+    console.error(err);
+    if (presetGeneration !== gen) return;
+    currentPresets = confirmedPresets;
+    renderStatus();
+    showToast("Failed to save preset", true);
+  });
+}
+
 // Bootstrap
 initGaugeTrack(el);
 
 const seekControl = setupSeekControl(el, {
-  getActiveBody: () => (currentState?.statusType === "ActivePoolStatus" ? currentState.activeBody : null),
+  getActiveBody: () => getActiveHeatedBody(currentState),
   getDisplayedSeekTemp,
   onPreviewChange(previewTemp) {
     dragPreviewTemp = previewTemp;
@@ -469,6 +530,18 @@ const seekControl = setupSeekControl(el, {
   },
 });
 
+const presetControls = setupPresetControls([el.presetBtn0, el.presetBtn1], {
+  getActiveHeatedBody: () => getActiveHeatedBody(currentState),
+  getDisplayedSeekTemp,
+  getPresets: () => currentPresets,
+  onRecall(body, targetTemp) {
+    dragPreviewTemp = null;
+    seekControl.cancelEdit();
+    commitSeekTemp(body, targetTemp);
+  },
+  onSave: savePreset,
+});
+
 el.poolButton.addEventListener("click", () => toggleBody("POOL"));
 el.spaButton.addEventListener("click", () => toggleBody("SPA"));
 
@@ -476,12 +549,17 @@ showView("loading");
 
 const connection = PoolConnection.open({
   onFeatures: setFeatures,
+  onPresets(presets) {
+    presetGeneration++;
+    confirmedPresets = presets;
+    currentPresets = presets;
+    renderStatus();
+  },
   onStatus(status) {
-    const prevBody = currentState?.statusType === "ActivePoolStatus" ? currentState.activeBody : null;
-    const nextBody = status.statusType === "ActivePoolStatus" ? status.activeBody : null;
-    if (prevBody !== nextBody) {
+    if (getActiveHeatedBody(currentState) !== getActiveHeatedBody(status)) {
       dragPreviewTemp = null;
       seekControl.cancelEdit();
+      presetControls.cancelHold();
     }
     currentState = status;
     renderStatus();
@@ -489,6 +567,7 @@ const connection = PoolConnection.open({
   onDisconnected(remainingSeconds) {
     dragPreviewTemp = null;
     seekControl.cancelEdit();
+    presetControls.cancelHold();
     clearPendingSeek();
     showView("disconnected");
     el.reconnectCountdown.textContent = String(remainingSeconds);

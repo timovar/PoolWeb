@@ -14,6 +14,8 @@ import io.ktor.server.routing.*
 import io.ktor.server.sse.*
 import io.ktor.sse.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlin.time.Duration.Companion.seconds
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.module.kotlin.kotlinModule
@@ -38,10 +40,14 @@ internal fun createJsonMapper(): JsonMapper = JsonMapper.builder()
 
 fun main(args: Array<String>): Unit = EngineMain.main(args)
 
-@Suppress("unused") // Loaded reflectively by Ktor via application.conf` above `fun Application.module()
+@Suppress("unused") // Loaded reflectively by Ktor via application.conf
 fun Application.module() {
     val config = ServerConfig.from(environment.config)
     log.info("Starting PoolWeb with config: $config")
+
+    // Jackson JsonMapper for serializing pool status/state and deserializing requests.
+    val mapper = createJsonMapper()
+    val stateStore = PoolStateStore.open(config.stateFile, mapper)
 
     val poolBuilder = config.serialPort?.let { PoolController.builder(it) } ?: PoolController.builder()
     val pool = poolBuilder.apply {
@@ -75,8 +81,6 @@ fun Application.module() {
         }
     }
 
-    // Jackson JsonMapper for serializing pool status for SSE, and deserializing requests.
-    val mapper = createJsonMapper()
     install(SSE)
     install(ContentNegotiation) {
         register(ContentType.Application.Json, JacksonConverter(mapper))
@@ -105,15 +109,23 @@ fun Application.module() {
                     call.respond(features)
                 }
 
-                // SSE for pool status updates
-                sse("events", serialize = { _, it -> mapper.writeValueAsString(it)}) {
+                // persisted temperature presets per body
+                get("presets") {
+                    call.respond(stateStore.presets())
+                }
+
+                // SSE for pool status and preset updates
+                sse("events", serialize = { _, it -> mapper.writeValueAsString(it) }) {
                     heartbeat {
                         period = 15.seconds
                         event = ServerSentEvent(comments = "heartbeat")
                     }
-                    evtChannel.collect { status ->
-                        log.info("sending update to $this")
-                        send(status, "poolUpdate")
+                    merge(
+                        evtChannel.map { status -> "poolUpdate" to status as Any },
+                        stateStore.presetsFlow.map { presets -> "presetsUpdate" to presets as Any },
+                    ).collect { (eventName, payload) ->
+                        log.info("sending $eventName to $this")
+                        send(payload, eventName)
                     }
                 }
 
@@ -146,6 +158,24 @@ fun Application.module() {
                 post("seekTemp") {
                     (val body, val targetTemp) = call.receive<SeekTempRequest>()
                     pool.setSeekTemp(body, targetTemp)
+                    call.respond(mapOf("OK" to true))
+                }
+
+                // temperature preset update requests
+                post("preset") {
+                    val request = call.receive<PresetRequest>()
+                    log.info("preset request: $request")
+                    val (body, slot, targetTemp) = request
+                    try {
+                        stateStore.setPreset(body, slot, targetTemp)
+                    } catch (e: IllegalArgumentException) {
+                        log.warn("Rejecting invalid preset request $request: ${e.message}")
+                        call.respond(
+                            HttpStatusCode.BadRequest,
+                            mapOf("error" to (e.message ?: "Invalid preset request")),
+                        )
+                        return@post
+                    }
                     call.respond(mapOf("OK" to true))
                 }
             }

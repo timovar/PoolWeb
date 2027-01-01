@@ -10,6 +10,9 @@ import type {
   FeatureRequest,
   PoolStatus,
   PowerState,
+  PresetMap,
+  PresetRequest,
+  PresetSlot,
   SeekTempRequest,
 } from "./protocol";
 
@@ -82,6 +85,18 @@ export function setSeekTemp(body: Body, targetTemp: number): Promise<void> {
   return postJson("/pool/seekTemp", payload, "Seek temp request");
 }
 
+/**
+ * Overwrites one persisted temperature preset slot for a body via `/pool/preset`.
+ * @param body - Target body (`POOL` or `SPA`).
+ * @param slot - Zero-based preset slot (`0` = left button, `1` = right button).
+ * @param targetTemp - Desired integer preset temperature in °F.
+ * @throws Error if the HTTP response is not OK or the network request fails.
+ */
+export function setPreset(body: Body, slot: PresetSlot, targetTemp: number): Promise<void> {
+  const payload: PresetRequest = { body, slot, targetTemp };
+  return postJson("/pool/preset", payload, "Preset request");
+}
+
 /** Callbacks invoked by {@link PoolConnection} as server data and connection state change. */
 export interface PoolConnectionCallbacks {
   /**
@@ -90,6 +105,12 @@ export interface PoolConnectionCallbacks {
    * previous call.
    */
   onFeatures: (features: FeatureConfig[]) => void;
+
+  /**
+   * Called on every `presetsUpdate` SSE event from the server—immediately upon connecting and
+   * thereafter whenever any client reprograms a temperature preset.
+   */
+  onPresets: (presets: PresetMap) => void;
 
   /**
    * Called on every `poolUpdate` SSE event from the server—immediately upon connecting and
@@ -182,6 +203,11 @@ export class PoolConnection {
     eventSource.addEventListener("poolUpdate", (evt: MessageEvent<string>) => {
       const status = JSON.parse(evt.data) as PoolStatus;
       this.callbacks.onStatus(status);
+    });
+
+    eventSource.addEventListener("presetsUpdate", (evt: MessageEvent<string>) => {
+      const presets = JSON.parse(evt.data) as PresetMap;
+      this.callbacks.onPresets(presets);
     });
   }
 
