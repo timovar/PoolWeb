@@ -3,7 +3,15 @@
  * seek-temperature synchronization, and the live SSE connection.
  */
 
-import { PoolConnection, setBodyState, setFeatureState, setPreset, setSeekTemp } from "./api";
+import {
+  PoolConnection,
+  setBodyState,
+  setChlorinatorOutput,
+  setFeatureState,
+  setPreset,
+  setSeekTemp,
+} from "./api";
+import { setupChlorinatorControl } from "./chlorinatorControl";
 import { initGaugeTrack, renderGauge } from "./gauge";
 import { createFeatureIconSvg } from "./icons";
 import { setupPresetControls } from "./presets";
@@ -104,6 +112,19 @@ const el = {
   pumpSpeed: requireElement<HTMLElement>("pumpSpeed"),
   pumpPower: requireElement<HTMLElement>("pumpPower"),
   pumpFault: requireElement<HTMLElement>("pumpFault"),
+
+  chlorinatorCard: requireElement<HTMLElement>("chlorinatorCard"),
+  chlorinatorHeader: requireElement<HTMLButtonElement>("chlorinatorHeader"),
+  chlorinatorSummary: requireElement<HTMLElement>("chlorinatorSummary"),
+  chlorinatorSalt: requireElement<HTMLElement>("chlorinatorSalt"),
+  chlorinatorAlerts: requireElement<HTMLElement>("chlorinatorAlerts"),
+  chlorinatorDrawer: requireElement<HTMLElement>("chlorinatorDrawer"),
+  chlorPolicyNote: requireElement<HTMLElement>("chlorPolicyNote"),
+  chlorPoolInput: requireElement<HTMLInputElement>("chlorPoolInput"),
+  chlorPoolSetBtn: requireElement<HTMLButtonElement>("chlorPoolSetBtn"),
+  chlorPoolMinus: requireElement<HTMLButtonElement>("chlorPoolMinus"),
+  chlorPoolSlider: requireElement<HTMLInputElement>("chlorPoolSlider"),
+  chlorPoolPlus: requireElement<HTMLButtonElement>("chlorPoolPlus"),
 
   lastFreshDate: requireElement<HTMLElement>("lastFreshDate"),
   reconnectCountdown: requireElement<HTMLElement>("reconnectCountdown"),
@@ -404,6 +425,7 @@ function renderStatus(): void {
 
   if (currentState.statusType === "UnreachablePoolStatus") {
     clearPendingSeek();
+    chlorinatorControl.clearPending();
     showView("stale");
     el.lastFreshDate.textContent = currentState.lastContact !== null
       ? new Date(currentState.lastContact).toLocaleString()
@@ -429,6 +451,8 @@ function renderStatus(): void {
   }
 
   renderPump(currentState.pumpStatus, activeBody !== null);
+  const pumpRunning = activeBody !== null || currentState.pumpStatus.speedInRpm > 0;
+  chlorinatorControl.render(currentState.chlorinatorStatus, activeBody, pumpRunning);
 }
 
 /** Requests turning `body` off if it is currently active, or on otherwise. */
@@ -542,6 +566,29 @@ const presetControls = setupPresetControls([el.presetBtn0, el.presetBtn1], {
   onSave: savePreset,
 });
 
+const chlorinatorControl = setupChlorinatorControl(
+  {
+    card: el.chlorinatorCard,
+    header: el.chlorinatorHeader,
+    summary: el.chlorinatorSummary,
+    salt: el.chlorinatorSalt,
+    alerts: el.chlorinatorAlerts,
+    drawer: el.chlorinatorDrawer,
+    policyNote: el.chlorPolicyNote,
+    input: el.chlorPoolInput,
+    setButton: el.chlorPoolSetBtn,
+    minusButton: el.chlorPoolMinus,
+    slider: el.chlorPoolSlider,
+    plusButton: el.chlorPoolPlus,
+  },
+  {
+    onCommit: (outputPercent) => setChlorinatorOutput("POOL", outputPercent),
+    onError(message) {
+      showToast(message, true);
+    },
+  },
+);
+
 el.poolButton.addEventListener("click", () => toggleBody("POOL"));
 el.spaButton.addEventListener("click", () => toggleBody("SPA"));
 
@@ -549,6 +596,9 @@ showView("loading");
 
 const connection = PoolConnection.open({
   onFeatures: setFeatures,
+  onChlorinatorPolicy(policy) {
+    chlorinatorControl.setPolicy(policy);
+  },
   onPresets(presets) {
     presetGeneration++;
     confirmedPresets = presets;
@@ -569,6 +619,7 @@ const connection = PoolConnection.open({
     seekControl.cancelEdit();
     presetControls.cancelHold();
     clearPendingSeek();
+    chlorinatorControl.clearPending();
     showView("disconnected");
     el.reconnectCountdown.textContent = String(remainingSeconds);
   },

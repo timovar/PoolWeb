@@ -19,8 +19,11 @@ import kotlinx.coroutines.flow.merge
 import kotlin.time.Duration.Companion.seconds
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.module.kotlin.kotlinModule
+import us.bloch.pool.ActivePoolStatus
+import us.bloch.pool.Body
 import us.bloch.pool.PoolController
 import us.bloch.pool.PoolStatus
+import java.io.IOException
 import java.security.MessageDigest
 
 // Jackson mix-in attached to PoolStatus so serialized JSON includes a "statusType" discriminator
@@ -38,6 +41,17 @@ internal fun createJsonMapper(): JsonMapper = JsonMapper.builder()
     .addMixIn(PoolStatus::class.java, PoolStatusMixIn::class.java)
     .build()
 
+/** Returns the body currently heating below its setpoint, or `null` if no heating incident is active. */
+private fun activeHeatingBody(status: PoolStatus): Body? {
+    if (status !is ActivePoolStatus || !status.heaterOn) return null
+    val body = status.activeBody ?: return null
+    val seekTemp = when (body) {
+        Body.POOL -> status.poolSeekTemperature
+        Body.SPA -> status.spaSeekTemperature
+    }
+    return if (status.waterTemp < seekTemp) body else null
+}
+
 fun main(args: Array<String>): Unit = EngineMain.main(args)
 
 @Suppress("unused") // Loaded reflectively by Ktor via application.conf
@@ -54,6 +68,19 @@ fun Application.module() {
         for (f in config.features) {
             if (f.activeOnly) activeOnlyFeature(f.feature, f.name)
             else feature(f.feature, f.name)
+        }
+        for ((body, profile) in stateStore.thermalProfiles()) {
+            thermalProfile(body, profile)
+            log.info(
+                "Loaded persisted {} thermal profile: {} deg/hr, k={}/hr",
+                body,
+                "%.2f".format(profile.heatingRate()),
+                "%.4f".format(profile.coolingRate()),
+            )
+        }
+        config.chlorinatorPolicy?.let { policyConfig ->
+            chlorinatorPolicy(policyConfig.toPolicy())
+            log.info("Configured chlorinator policy: {}", policyConfig)
         }
     }.build()
     log.info("Opened pool controller: $pool")
@@ -93,10 +120,46 @@ fun Application.module() {
     // not a complete record of states.
     // If we did want to provide a complete record of states, we would provide an alternate method for doing so
     // which handles relevant features like historical states.
-    val evtChannel = MutableStateFlow<PoolStatus>(pool.status())
+    fun persistThermalProfileIfChanged(body: Body) {
+        val profile = pool.thermalProfile(body).orElse(null) ?: return
+        if (profile == stateStore.thermalProfiles()[body]) return
+        try {
+            stateStore.setThermalProfile(body, profile)
+            log.info(
+                "Persisted {} thermal profile: {} deg/hr, k={}/hr",
+                body,
+                "%.2f".format(profile.heatingRate()),
+                "%.4f".format(profile.coolingRate()),
+            )
+        } catch (e: IOException) {
+            log.error("Failed to persist {} thermal profile {}", body, profile, e)
+        }
+    }
+
+    val initialStatus = pool.status()
+    val evtChannel = MutableStateFlow(initialStatus)
+    var heatingBody = activeHeatingBody(initialStatus)
     pool.addStatusListener { status ->
         log.info("got pool event: $status")
         evtChannel.value = status
+
+        val nowHeating = activeHeatingBody(status)
+        val endedBody = heatingBody
+        if (endedBody != null && endedBody != nowHeating) {
+            persistThermalProfileIfChanged(endedBody)
+        }
+        heatingBody = nowHeating
+    }
+
+    monitor.subscribe(ApplicationStopping) {
+        for (body in Body.entries) {
+            persistThermalProfileIfChanged(body)
+        }
+        try {
+            pool.close()
+        } catch (e: IOException) {
+            log.warn("Error closing pool controller", e)
+        }
     }
 
     routing {
@@ -114,6 +177,22 @@ fun Application.module() {
                     call.respond(stateStore.presets())
                 }
 
+                // configured automatic chlorinator policy (if any)
+                get("chlorinator/policy") {
+                    val response = when (val policy = config.chlorinatorPolicy) {
+                        is ServerConfig.ChlorinatorPolicyConfig.Linear -> mapOf(
+                            "configured" to true,
+                            "type" to "linear",
+                            "minTemp" to policy.minTemp,
+                            "minOutput" to policy.minOutput,
+                            "maxTemp" to policy.maxTemp,
+                            "maxOutput" to policy.maxOutput,
+                        )
+                        null -> mapOf("configured" to false)
+                    }
+                    call.respond(response)
+                }
+
                 // SSE for pool status and preset updates
                 sse("events", serialize = { _, it -> mapper.writeValueAsString(it) }) {
                     heartbeat {
@@ -123,7 +202,7 @@ fun Application.module() {
                     merge(
                         evtChannel.map { status -> "poolUpdate" to status as Any },
                         stateStore.presetsFlow.map { presets -> "presetsUpdate" to presets as Any },
-                    ).collect { (eventName, payload) ->
+                    ).collect { [eventName, payload] ->
                         log.info("sending $eventName to $this")
                         send(payload, eventName)
                     }
@@ -173,6 +252,24 @@ fun Application.module() {
                         call.respond(
                             HttpStatusCode.BadRequest,
                             mapOf("error" to (e.message ?: "Invalid preset request")),
+                        )
+                        return@post
+                    }
+                    call.respond(mapOf("OK" to true))
+                }
+
+                // chlorinator output setpoint (or same-day policy override for POOL) requests
+                post("chlorinator") {
+                    val request = call.receive<ChlorinatorOutputRequest>()
+                    log.info("chlorinator output request: $request")
+                    val (body, outputPercent) = request
+                    try {
+                        pool.setChlorinatorOutput(body, outputPercent)
+                    } catch (e: IllegalArgumentException) {
+                        log.warn("Rejecting invalid chlorinator request $request: ${e.message}")
+                        call.respond(
+                            HttpStatusCode.BadRequest,
+                            mapOf("error" to (e.message ?: "Invalid chlorinator output request")),
                         )
                         return@post
                     }

@@ -74,11 +74,11 @@
 
         <!-- Upper-Left & Upper-Right Car-Radio Preset Buttons (shown when body is heated) -->
         <button id="presetBtn0" class="preset-btn left hidden" type="button" aria-label="Preset 1">
-          <div class="preset-hold-fill" aria-hidden="true"></div>
+          <span class="preset-hold-fill" aria-hidden="true"></span>
           <span class="preset-val">--°</span>
         </button>
         <button id="presetBtn1" class="preset-btn right hidden" type="button" aria-label="Preset 2">
-          <div class="preset-hold-fill" aria-hidden="true"></div>
+          <span class="preset-hold-fill" aria-hidden="true"></span>
           <span class="preset-val">--°</span>
         </button>
 
@@ -142,6 +142,52 @@
           <span id="pumpFault" class="fault-pill hidden"></span>
         </div>
       </section>
+
+      <!-- Chlorinator Telemetry & Expandable Output Override Card -->
+      <section id="chlorinatorCard" class="chlorinator-card hidden" aria-label="Chlorinator Status and Output">
+        <button id="chlorinatorHeader" class="chlorinator-header" type="button" aria-expanded="false" aria-controls="chlorinatorDrawer">
+          <span class="telemetry-left">
+            <svg class="telemetry-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 2.7 6.3 9.4a7.5 7.5 0 1 0 11.4 0L12 2.7Z"/>
+            </svg>
+            <span class="telemetry-title">Chlorinator</span>
+          </span>
+          <span class="telemetry-metrics">
+            <span id="chlorinatorSummary" class="metric-val">--%</span>
+            <span class="metric-sep" aria-hidden="true">·</span>
+            <span id="chlorinatorSalt" class="metric-val">-- ppm</span>
+            <svg class="chevron-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m6 9 6 6 6-6"/>
+            </svg>
+          </span>
+        </button>
+
+        <div id="chlorinatorAlerts" class="chlorinator-alerts hidden" role="status"></div>
+
+        <div id="chlorinatorDrawer" class="chlorinator-drawer hidden">
+          <div class="chlorinator-row">
+            <div class="chlorinator-row-top">
+              <span class="chlorinator-body-label">Pool Output</span>
+              <div class="chlorinator-input-group">
+                <input id="chlorPoolInput" class="chlor-num-input" type="text"
+                       inputmode="numeric" pattern="[0-9]*" maxlength="3"
+                       autocomplete="off" aria-label="Pool chlorinator output percentage">
+                <span class="chlor-unit">%</span>
+                <button id="chlorPoolSetBtn" class="chlor-set-btn" type="button" disabled>
+                  <span class="chlor-set-label">Set</span>
+                  <span class="sync-spinner" aria-hidden="true"></span>
+                </button>
+              </div>
+            </div>
+            <div class="chlorinator-slider-row">
+              <button id="chlorPoolMinus" class="chlor-nudge-btn" type="button" aria-label="Decrease pool chlorinator output">−</button>
+              <input id="chlorPoolSlider" class="chlor-slider" type="range" min="0" max="100" step="1" value="0" aria-label="Pool chlorinator output slider">
+              <button id="chlorPoolPlus" class="chlor-nudge-btn" type="button" aria-label="Increase pool chlorinator output">+</button>
+            </div>
+            <p id="chlorPolicyNote" class="chlor-policy-note hidden"></p>
+          </div>
+        </div>
+      </section>
     </div>
 
     <!-- Unreachable Controller View -->
@@ -165,6 +211,8 @@
     <div id="appToast" class="app-toast" role="status" aria-live="polite"></div>
   </main>
 
+  <!-- Generated into build/generated/frontend/v2/ by Gradle assembleFrontend -->
+  <!--suppress HtmlUnknownTarget -->
   <script src="poolClient.js"></script>
 </body>
 </html>

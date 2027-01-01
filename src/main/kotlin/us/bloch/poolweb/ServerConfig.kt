@@ -1,6 +1,7 @@
 package us.bloch.poolweb
 
 import io.ktor.server.config.*
+import us.bloch.pool.ChlorinatorPolicy
 import us.bloch.pool.Feature
 import java.nio.file.Files
 import java.nio.file.Path
@@ -18,12 +19,15 @@ import java.util.Locale
  *   [us.bloch.pool.PoolController]'s default feature set.
  * @property stateFile Path to the JSON file storing durable server state (temperature presets
  *   and learned thermal profiles). Defaults to `~/.poolweb/state.json`.
+ * @property chlorinatorPolicy Optional automatic daily pool chlorinator policy, or `null` if
+ *   automatic adjustment is disabled.
  */
 data class ServerConfig(
     val serialPort: String? = null,
     val auth: AuthConfig,
     val features: List<FeatureConfig> = emptyList(),
     val stateFile: Path = defaultStateFile(),
+    val chlorinatorPolicy: ChlorinatorPolicyConfig? = null,
 ) {
     /**
      * Authentication configuration for a PoolWeb server.
@@ -36,6 +40,39 @@ data class ServerConfig(
         val password: String,
     ) {
         override fun toString(): String = "AuthConfig(username='$username', password=****)"
+    }
+
+    /** Configuration for an automatic daily pool [ChlorinatorPolicy]. */
+    sealed interface ChlorinatorPolicyConfig {
+        /** Builds the corresponding [ChlorinatorPolicy] instance. */
+        fun toPolicy(): ChlorinatorPolicy
+
+        /**
+         * Linear water-temperature-to-output chlorinator policy backed by [ChlorinatorPolicy.linear].
+         *
+         * @property minTemp Lower water temperature anchor in °F (must be less than [maxTemp]).
+         * @property minOutput Output percentage at or below [minTemp], in `0..100`.
+         * @property maxTemp Upper water temperature anchor in °F (must exceed [minTemp]).
+         * @property maxOutput Output percentage at or above [maxTemp], in `0..100`.
+         */
+        data class Linear(
+            val minTemp: Int,
+            val minOutput: Int,
+            val maxTemp: Int,
+            val maxOutput: Int,
+        ) : ChlorinatorPolicyConfig {
+            init {
+                require(minTemp < maxTemp) {
+                    "minTemp ($minTemp) must be less than maxTemp ($maxTemp)"
+                }
+                require(minOutput in 0..100 && maxOutput in 0..100) {
+                    "Output percentages must be in 0..100: $minOutput, $maxOutput"
+                }
+            }
+
+            override fun toPolicy(): ChlorinatorPolicy =
+                ChlorinatorPolicy.linear(minTemp, minOutput, maxTemp, maxOutput)
+        }
     }
 
     companion object {
@@ -65,11 +102,15 @@ data class ServerConfig(
          *   `pool.features` list is rejected.
          * - [ServerConfig.stateFile] is optionally loaded from `pool.stateFile` (trimmed),
          *   defaulting to `~/.poolweb/state.json` (and configurable via `POOL_STATE_FILE`).
+         * - [ServerConfig.chlorinatorPolicy] is optionally loaded from `pool.chlorinatorPolicy`.
+         *   Currently supports `type = "linear"` (case-insensitive) with required integer fields
+         *   `minTemp`, `minOutput`, `maxTemp`, and `maxOutput`.
          *
          * @throws IllegalStateException if a required property is missing or empty/blank,
          *   if both `pool.auth.password` and `pool.auth.passwordFile` are set, if the
          *   configured password file does not exist, is not a regular file, or is empty,
-         *   or if `pool.features` is explicitly empty or contains invalid/duplicate entries.
+         *   if `pool.features` is explicitly empty or contains invalid/duplicate entries,
+         *   or if `pool.chlorinatorPolicy` has an unsupported type or invalid parameters.
          * @throws ApplicationConfigurationException if `pool.features` is not a list of objects.
          * @throws java.io.IOException if the configured password file cannot be read.
          */
@@ -90,12 +131,52 @@ data class ServerConfig(
                 ?.takeIf { it.isNotEmpty() }
                 ?.let { Path.of(it) }
                 ?: defaultStateFile()
+            val chlorinatorPolicy = resolveChlorinatorPolicy(config)
             return ServerConfig(
                 serialPort = serialPort,
                 auth = AuthConfig(username = username, password = password),
                 features = features,
                 stateFile = stateFile,
+                chlorinatorPolicy = chlorinatorPolicy,
             )
+        }
+
+        /** Loads the optional automatic chlorinator policy from [config]. */
+        private fun resolveChlorinatorPolicy(config: ApplicationConfig): ChlorinatorPolicyConfig? {
+            if (config.keys().none { it == "pool.chlorinatorPolicy" || it.startsWith("pool.chlorinatorPolicy.") }) {
+                return null
+            }
+
+            val policyConfig = config.config("pool.chlorinatorPolicy")
+            val rawType = policyConfig.propertyOrNull("type")?.getString()?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: error("Missing required configuration: pool.chlorinatorPolicy.type")
+
+            return when (rawType.lowercase(Locale.ROOT)) {
+                "linear" -> {
+                    val minTemp = requireInt(policyConfig, "minTemp")
+                    val minOutput = requireInt(policyConfig, "minOutput")
+                    val maxTemp = requireInt(policyConfig, "maxTemp")
+                    val maxOutput = requireInt(policyConfig, "maxOutput")
+                    try {
+                        ChlorinatorPolicyConfig.Linear(minTemp, minOutput, maxTemp, maxOutput)
+                    } catch (e: IllegalArgumentException) {
+                        error("Invalid configuration in pool.chlorinatorPolicy: ${e.message}")
+                    }
+                }
+                else -> error(
+                    "Unknown chlorinator policy type in pool.chlorinatorPolicy.type: '$rawType' " +
+                            "(valid types: linear)"
+                )
+            }
+        }
+
+        private fun requireInt(config: ApplicationConfig, key: String): Int {
+            val raw = config.propertyOrNull(key)?.getString()?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: error("Missing required configuration: pool.chlorinatorPolicy.$key")
+            return raw.toIntOrNull()
+                ?: error("Invalid integer in pool.chlorinatorPolicy.$key: '$raw'")
         }
 
         /** Loads the configured feature list from [config] according to the rules documented on [from]. */

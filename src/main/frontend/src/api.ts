@@ -5,6 +5,8 @@
 import type {
   Body,
   BodyRequest,
+  ChlorinatorOutputRequest,
+  ChlorinatorPolicyInfo,
   Feature,
   FeatureConfig,
   FeatureRequest,
@@ -97,6 +99,30 @@ export function setPreset(body: Body, slot: PresetSlot, targetTemp: number): Pro
   return postJson("/pool/preset", payload, "Preset request");
 }
 
+/**
+ * Fetches the server's configured automatic chlorinator policy from `/pool/chlorinator/policy`.
+ * @throws Error if the HTTP response status is not OK.
+ */
+export async function fetchChlorinatorPolicy(): Promise<ChlorinatorPolicyInfo> {
+  const response = await fetch("/pool/chlorinator/policy");
+  if (!response.ok) {
+    throw new Error(`Failed to fetch chlorinator policy: HTTP ${response.status}`);
+  }
+  return (await response.json()) as ChlorinatorPolicyInfo;
+}
+
+/**
+ * Requests a new chlorinator output setpoint for a body via `/pool/chlorinator`.
+ * For `POOL`, overrides any configured automatic daily policy for the rest of the calendar day.
+ * @param body - Target body (`POOL` or `SPA`).
+ * @param outputPercent - Desired integer sanitizer output percentage (`0`–`100`).
+ * @throws Error if the HTTP response is not OK or the network request fails.
+ */
+export function setChlorinatorOutput(body: Body, outputPercent: number): Promise<void> {
+  const payload: ChlorinatorOutputRequest = { body, outputPercent };
+  return postJson("/pool/chlorinator", payload, "Chlorinator output request");
+}
+
 /** Callbacks invoked by {@link PoolConnection} as server data and connection state change. */
 export interface PoolConnectionCallbacks {
   /**
@@ -105,6 +131,11 @@ export interface PoolConnectionCallbacks {
    * previous call.
    */
   onFeatures: (features: FeatureConfig[]) => void;
+
+  /**
+   * Called once per connection attempt with the server's automatic chlorinator policy configuration.
+   */
+  onChlorinatorPolicy: (policy: ChlorinatorPolicyInfo) => void;
 
   /**
    * Called on every `presetsUpdate` SSE event from the server—immediately upon connecting and
@@ -160,11 +191,15 @@ export class PoolConnection {
     void this.connect();
   }
 
-  /** Loads configured features and opens the SSE stream, scheduling a backoff retry on failure. */
+  /** Loads configured features and policy and opens the SSE stream, scheduling a backoff retry on failure. */
   private async connect(): Promise<void> {
     try {
-      const features = await fetchFeatures();
+      const [features, policy] = await Promise.all([
+        fetchFeatures(),
+        fetchChlorinatorPolicy().catch((): ChlorinatorPolicyInfo => ({ configured: false })),
+      ]);
       this.callbacks.onFeatures(features);
+      this.callbacks.onChlorinatorPolicy(policy);
     } catch (err) {
       console.error(err);
       this.scheduleReconnect();

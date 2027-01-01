@@ -87,8 +87,8 @@ interface ReachablePoolStatusBase {
   readonly spaHeatSource: HeatSource;
   /** Current variable-speed pump telemetry. */
   readonly pumpStatus: PumpStatus;
-  /** Current salt chlorine generator telemetry. */
-  readonly chlorinatorStatus: ChlorinatorStatus;
+  /** Current salt chlorine generator telemetry, or `null` if no chlorinator is present. */
+  readonly chlorinatorStatus: ChlorinatorStatus | null;
 }
 
 /** Status when water is actively circulating through either the pool or the spa. */
@@ -161,3 +161,22 @@ export interface PresetRequest {
   /** Desired integer preset temperature in °F. */
   readonly targetTemp: number;
 }
+
+/** Request body for `POST /pool/chlorinator`. */
+export interface ChlorinatorOutputRequest {
+  readonly body: Body;
+  /** Desired sanitizer output percentage (`0`–`100`). */
+  readonly outputPercent: number;
+}
+
+/** Automatic chlorinator policy summary returned by `GET /pool/chlorinator/policy`. */
+export type ChlorinatorPolicyInfo =
+  | { readonly configured: false }
+  | {
+      readonly configured: true;
+      readonly type: "linear";
+      readonly minTemp: number;
+      readonly minOutput: number;
+      readonly maxTemp: number;
+      readonly maxOutput: number;
+    };
