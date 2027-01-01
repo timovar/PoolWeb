@@ -1,0 +1,16 @@
+{
+  "name": "poolweb-client",
+  "version": "1.0.0",
+  "private": true,
+  "packageManager": "npm@10.9.2",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "bundle": "esbuild src/main.ts --bundle --sourcemap --target=es2022 --format=iife --outfile=../../../build/generated/frontend/v2/poolClient.js",
+    "build": "npm run typecheck && npm run bundle",
+    "watch": "esbuild src/main.ts --bundle --sourcemap --target=es2022 --format=iife --outfile=../../../build/generated/frontend/v2/poolClient.js --watch"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.2"
+  }
+}

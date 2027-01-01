@@ -12,7 +12,9 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.sse.*
+import io.ktor.sse.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.time.Duration.Companion.seconds
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.module.kotlin.kotlinModule
 import us.bloch.pool.PoolController
@@ -36,6 +38,7 @@ internal fun createJsonMapper(): JsonMapper = JsonMapper.builder()
 
 fun main(args: Array<String>): Unit = EngineMain.main(args)
 
+@Suppress("unused") // Loaded reflectively by Ktor via application.conf` above `fun Application.module()
 fun Application.module() {
     val config = ServerConfig.from(environment.config)
     log.info("Starting PoolWeb with config: $config")
@@ -104,6 +107,10 @@ fun Application.module() {
 
                 // SSE for pool status updates
                 sse("events", serialize = { _, it -> mapper.writeValueAsString(it)}) {
+                    heartbeat {
+                        period = 15.seconds
+                        event = ServerSentEvent(comments = "heartbeat")
+                    }
                     evtChannel.collect { status ->
                         log.info("sending update to $this")
                         send(status, "poolUpdate")
