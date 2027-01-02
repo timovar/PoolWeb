@@ -24,6 +24,26 @@ const INITIAL_RECONNECT_DELAY_MS = 1000;
 const MAX_RECONNECT_DELAY_MS = 60000;
 /** Polling interval (ms) for updating the disconnect countdown display. */
 const RECONNECT_TICK_MS = 500;
+/** Maximum silence (ms) on an open SSE stream before declaring it half-open/dead (3× 15s server heartbeat). */
+const HEARTBEAT_TIMEOUT_MS = 45000;
+/** Request timeout (ms) for connection-bootstrap GETs so sleeping/unresponsive hosts fail promptly. */
+const CONNECT_FETCH_TIMEOUT_MS = 5000;
+/** Request timeout (ms) for state-mutating POSTs (allows for RS-485 bus RPC retries). */
+const MUTATION_FETCH_TIMEOUT_MS = 10000;
+
+/**
+ * Wrapper around `fetch` that aborts the request if it does not settle within `timeoutMs`.
+ * Uses `AbortController` for broad browser compatibility.
+ */
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController();
+  const timerId = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timerId);
+  }
+}
 
 /**
  * Sends a JSON `POST` request and rejects with an `Error` if the HTTP response is not OK.
@@ -32,11 +52,15 @@ const RECONNECT_TICK_MS = 500;
  * @param label - Human-readable operation prefix for error messages.
  */
 async function postJson<T>(url: string, payload: T, label: string): Promise<void> {
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
+  const response = await fetchWithTimeout(
+    url,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+    MUTATION_FETCH_TIMEOUT_MS,
+  );
   if (!response.ok) {
     throw new Error(`${label} failed (HTTP ${response.status})`);
   }
@@ -44,10 +68,10 @@ async function postJson<T>(url: string, payload: T, label: string): Promise<void
 
 /**
  * Fetches the ordered list of configured pool features from `/pool/features`.
- * @throws Error if the HTTP response status is not OK.
+ * @throws Error if the HTTP response status is not OK or the request times out.
  */
 export async function fetchFeatures(): Promise<FeatureConfig[]> {
-  const response = await fetch("/pool/features");
+  const response = await fetchWithTimeout("/pool/features", {}, CONNECT_FETCH_TIMEOUT_MS);
   if (!response.ok) {
     throw new Error(`Failed to fetch features: HTTP ${response.status}`);
   }
@@ -101,10 +125,10 @@ export function setPreset(body: Body, slot: PresetSlot, targetTemp: number): Pro
 
 /**
  * Fetches the server's configured automatic chlorinator policy from `/pool/chlorinator/policy`.
- * @throws Error if the HTTP response status is not OK.
+ * @throws Error if the HTTP response status is not OK or the request times out.
  */
 export async function fetchChlorinatorPolicy(): Promise<ChlorinatorPolicyInfo> {
-  const response = await fetch("/pool/chlorinator/policy");
+  const response = await fetchWithTimeout("/pool/chlorinator/policy", {}, CONNECT_FETCH_TIMEOUT_MS);
   if (!response.ok) {
     throw new Error(`Failed to fetch chlorinator policy: HTTP ${response.status}`);
   }
@@ -159,8 +183,9 @@ export interface PoolConnectionCallbacks {
 
 /**
  * Manages the `/pool/features` fetch and `/pool/events` SSE stream. Owns all reconnection
- * uniformly: closes failed `EventSource` instances, attempts one immediate silent reconnect
- * if a previously healthy stream drops, and otherwise backs off exponentially (1s up to 60s).
+ * uniformly: closes failed or silent `EventSource` instances (using a 45s watchdog driven by
+ * 15s server `heartbeat` events), probes promptly on tab wake, and backs off exponentially
+ * (1s up to 60s) when the server cannot be reached.
  */
 export class PoolConnection {
   /** Currently active SSE stream, or `null` while fetching features or waiting to reconnect. */
@@ -171,8 +196,14 @@ export class PoolConnection {
   private reconnectAt = 0;
   /** Active countdown `setInterval` handle, or `null` when not waiting to reconnect. */
   private reconnectTimer: number | null = null;
+  /** Epoch timestamp (ms) of the last SSE open or incoming event (`poolUpdate`/`presetsUpdate`/`heartbeat`). */
+  private lastActivityAt = 0;
+  /** Watchdog `setTimeout` handle that declares the SSE stream dead after `HEARTBEAT_TIMEOUT_MS` of silence. */
+  private livenessTimer: number | null = null;
 
-  private constructor(private readonly callbacks: PoolConnectionCallbacks) {}
+  private constructor(private readonly callbacks: PoolConnectionCallbacks) {
+    document.addEventListener("visibilitychange", () => this.onVisibilityChange());
+  }
 
   /**
    * Opens a new pool connection and immediately begins fetching features and streaming updates.
@@ -189,6 +220,20 @@ export class PoolConnection {
     if (this.reconnectTimer === null) return;
     this.clearReconnectTimer();
     void this.connect();
+  }
+
+  /**
+   * Re-checks liveness when a hidden/sleeping tab returns to the foreground: immediately probes
+   * a stale SSE stream (silently if reachable, disconnecting within 5s if not) or retries now if
+   * already sitting in a reconnect backoff countdown.
+   */
+  private onVisibilityChange(): void {
+    if (document.visibilityState !== "visible") return;
+    if (this.reconnectTimer !== null) {
+      this.retryNow();
+    } else if (this.eventSource !== null && Date.now() - this.lastActivityAt >= HEARTBEAT_TIMEOUT_MS) {
+      this.handleStreamStale(true);
+    }
   }
 
   /** Loads configured features and policy and opens the SSE stream, scheduling a backoff retry on failure. */
@@ -210,23 +255,27 @@ export class PoolConnection {
   }
 
   /**
-   * Opens `/pool/events`. On any error, closes the `EventSource` so the browser's built-in
-   * retry loop does not compete with {@link PoolConnection}; streams that were healthy for at
-   * least 1s get one immediate silent reconnect before falling back to backoff.
+   * Opens `/pool/events` and arms the heartbeat liveness watchdog. On any error, closes the
+   * `EventSource` so the browser's built-in retry loop does not compete with {@link PoolConnection};
+   * streams that were healthy for at least 1s get one immediate silent reconnect before backing off.
    */
   private openEventStream(): void {
     let openedAt: number | null = null;
     const eventSource = new EventSource("/pool/events");
     this.eventSource = eventSource;
+    this.noteActivity();
 
     eventSource.onopen = () => {
+      if (this.eventSource !== eventSource) return;
       openedAt = Date.now();
       this.retryDelayMs = INITIAL_RECONNECT_DELAY_MS;
+      this.noteActivity();
     };
 
     eventSource.onerror = () => {
       if (this.eventSource !== eventSource) return;
       this.eventSource = null;
+      this.clearLivenessTimer();
       eventSource.close();
       if (openedAt !== null && Date.now() - openedAt >= INITIAL_RECONNECT_DELAY_MS) {
         void this.connect();
@@ -235,15 +284,60 @@ export class PoolConnection {
       }
     };
 
+    eventSource.addEventListener("heartbeat", () => {
+      if (this.eventSource !== eventSource) return;
+      this.noteActivity();
+    });
+
     eventSource.addEventListener("poolUpdate", (evt: MessageEvent<string>) => {
+      if (this.eventSource !== eventSource) return;
+      this.noteActivity();
       const status = JSON.parse(evt.data) as PoolStatus;
       this.callbacks.onStatus(status);
     });
 
     eventSource.addEventListener("presetsUpdate", (evt: MessageEvent<string>) => {
+      if (this.eventSource !== eventSource) return;
+      this.noteActivity();
       const presets = JSON.parse(evt.data) as PresetMap;
       this.callbacks.onPresets(presets);
     });
+  }
+
+  /** Records live server activity and resets the 45s half-open stream watchdog. */
+  private noteActivity(): void {
+    this.lastActivityAt = Date.now();
+    this.clearLivenessTimer();
+    this.livenessTimer = window.setTimeout(() => {
+      this.handleStreamStale(false);
+    }, HEARTBEAT_TIMEOUT_MS);
+  }
+
+  /**
+   * Closes a half-open or stale SSE stream.
+   * @param silentProbe - When `true` (tab wake), tries one bounded `connect()` before showing
+   *   the disconnect screen; when `false` (45s live silence), enters disconnect backoff immediately.
+   */
+  private handleStreamStale(silentProbe: boolean): void {
+    const eventSource = this.eventSource;
+    if (eventSource === null) return;
+    this.eventSource = null;
+    this.clearLivenessTimer();
+    eventSource.close();
+
+    if (silentProbe) {
+      void this.connect();
+    } else {
+      this.scheduleReconnect();
+    }
+  }
+
+  /** Cancels the active SSE liveness watchdog timer, if any. */
+  private clearLivenessTimer(): void {
+    if (this.livenessTimer !== null) {
+      window.clearTimeout(this.livenessTimer);
+      this.livenessTimer = null;
+    }
   }
 
   /** Starts a countdown for the current backoff delay, doubling it (capped at 60s) for the next failure. */

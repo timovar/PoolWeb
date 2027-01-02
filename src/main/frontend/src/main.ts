@@ -128,12 +128,15 @@ const el = {
 
   lastFreshDate: requireElement<HTMLElement>("lastFreshDate"),
   reconnectCountdown: requireElement<HTMLElement>("reconnectCountdown"),
+  lastServerContact: requireElement<HTMLElement>("lastServerContact"),
   reconnectButton: requireElement<HTMLButtonElement>("reconnectButton"),
   appToast: requireElement<HTMLElement>("appToast"),
 };
 
 /** Most recent `PoolStatus` received over SSE, or `null` before the first update arrives. */
 let currentState: PoolStatus | null = null;
+/** Local timestamp of the last `PoolStatus` update received from the server, or `null` if none yet. */
+let lastServerContactDate: Date | null = null;
 /** Current per-body temperature presets (°F), updated optimistically on save and synced via SSE. */
 let currentPresets: PresetMap | null = null;
 /** Last preset map confirmed by the server over SSE, used to revert if a save request fails. */
@@ -612,6 +615,7 @@ const connection = PoolConnection.open({
       presetControls.cancelHold();
     }
     currentState = status;
+    lastServerContactDate = new Date();
     renderStatus();
   },
   onDisconnected(remainingSeconds) {
@@ -622,6 +626,12 @@ const connection = PoolConnection.open({
     chlorinatorControl.clearPending();
     showView("disconnected");
     el.reconnectCountdown.textContent = String(remainingSeconds);
+    if (lastServerContactDate !== null) {
+      el.lastServerContact.textContent = `Last update: ${lastServerContactDate.toLocaleString()}`;
+      el.lastServerContact.classList.remove("hidden");
+    } else {
+      el.lastServerContact.classList.add("hidden");
+    }
   },
 });
 

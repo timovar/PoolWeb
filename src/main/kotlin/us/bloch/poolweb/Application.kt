@@ -195,9 +195,10 @@ fun Application.module() {
 
                 // SSE for pool status and preset updates
                 sse("events", serialize = { _, it -> mapper.writeValueAsString(it) }) {
+                    call.response.header("X-Accel-Buffering", "no")
                     heartbeat {
                         period = 15.seconds
-                        event = ServerSentEvent(comments = "heartbeat")
+                        event = ServerSentEvent(data = "", event = "heartbeat")
                     }
                     merge(
                         evtChannel.map { status -> "poolUpdate" to status as Any },
